@@ -6,6 +6,7 @@ module does not access Spotify, Beatport, or Bandcamp audio streams.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import csv
 import html
@@ -21,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -32,6 +33,8 @@ from dj_styling import (
     preview_line,
     rekordbox_key,
 )
+from playlist_store import PlaylistStore, write_playlist_file
+from rekordbox_sync import sync_playlist_to_rekordbox
 
 APP_NAME = "Music Library Downloader"
 APP_VERSION = "1.8.0"
@@ -69,6 +72,22 @@ def application_data_directory() -> Path:
     return base / "music-library-downloader"
 
 
+def validate_inbox_folder(value: Any) -> str:
+    folder = str(value or "_inbox").strip()
+    path = Path(folder)
+    if path.is_absolute() or ".." in path.parts or folder in {".", ""}:
+        raise InputError("Choose a subfolder inside your music library, for example _inbox.")
+    return folder
+
+
+def inbox_directory(root: Path, payload: Dict[str, Any]) -> Path:
+    folder = validate_inbox_folder(payload.get("inbox_folder", "_inbox"))
+    target = (root / folder).resolve()
+    if target == root.resolve() or not target.is_relative_to(root.resolve()):
+        raise InputError("The download inbox must stay inside the library folder.")
+    return target
+
+
 class ConfigStore:
     """Persists non-sensitive preferences outside the repository checkout."""
 
@@ -78,9 +97,22 @@ class ConfigStore:
     def defaults(self) -> Dict[str, str]:
         return {
             "download_dir": str(DEFAULT_LIBRARY_DIRECTORY),
+            "inbox_folder": "_inbox",
+            "history_info": "[]",
             "github_repository": DEFAULT_GITHUB_REPOSITORY,
             "language": "en",
             "audio_format": "mp3",
+            "youtube_browser": "",
+            "year_folders": "false",
+            "year_month_folders": "false",
+            "rekordbox_playlist": "true",
+            "extract_suggested_stems": "false",
+            "rekordbox_sync_enabled": "false",
+            "rbsync_command": "",
+            "rbsync_allow_untested": "false",
+            "watched_playlists": "[]",
+            "watchlist_interval_minutes": "0",
+            "watchlist_rights_confirmed": "false",
         }
 
     def load(self) -> Dict[str, str]:
@@ -97,6 +129,14 @@ class ConfigStore:
             value = saved.get(key)
             if isinstance(value, str) and value.strip():
                 settings[key] = value.strip()
+        try:
+            entries = normalize_watched_playlists(
+                _parse_watched_playlist_entries(settings["watched_playlists"])
+            )
+        except InputError:
+            settings["watched_playlists"] = "[]"
+        else:
+            settings["watched_playlists"] = json.dumps(entries, ensure_ascii=False)
         return settings
 
     def save(self, values: Dict[str, Any]) -> Dict[str, str]:
@@ -107,8 +147,18 @@ class ConfigStore:
         if not repository:
             raise InputError("Enter the GitHub repository used for update checks.")
 
+        inbox = validate_inbox_folder(values.get("inbox_folder", "_inbox"))
+        try:
+            history_info = json.loads(str(values.get("history_info", "[]")))
+        except (ValueError, TypeError):
+            history_info = []
+        if not isinstance(history_info, list):
+            history_info = []
+        info_fields = ("releaseDate", "downloadDate", "albumInfo", "durationInfo", "sourceInfo", "pathInfo")
         normalized = {
             "download_dir": str(Path(output_directory).expanduser()),
+            "inbox_folder": inbox,
+            "history_info": json.dumps([field for field in info_fields if field in history_info]),
             "github_repository": repository,
             "language": "it" if values.get("language") == "it" else "en",
             "audio_format": (
@@ -117,6 +167,35 @@ class ConfigStore:
                 else "mp3"
             ),
         }
+        normalized["youtube_browser"] = str(values.get("youtube_browser", "")) if values.get("youtube_browser", "") in SUPPORTED_COOKIE_BROWSERS else ""
+        for key, default in (
+            ("year_folders", "false"),
+            ("year_month_folders", "false"),
+            ("rekordbox_playlist", "true"),
+            ("extract_suggested_stems", "false"),
+            ("rekordbox_sync_enabled", "false"),
+            ("rbsync_allow_untested", "false"),
+        ):
+            normalized[key] = "true" if str(values.get(key, default)).lower() == "true" else "false"
+        if normalized["year_folders"] == "true":
+            normalized["year_month_folders"] = "false"
+        normalized["rbsync_command"] = str(values.get("rbsync_command", "") or "").strip()[:500]
+        normalized["watched_playlists"] = json.dumps(
+            normalize_watched_playlists(
+                _parse_watched_playlist_entries(values.get("watched_playlists", "[]"))
+            ),
+            ensure_ascii=False,
+        )
+        try:
+            interval = int(float(str(values.get("watchlist_interval_minutes", "0") or "0").strip()))
+        except (TypeError, ValueError):
+            interval = 0
+        normalized["watchlist_interval_minutes"] = str(max(0, min(10_080, interval)))
+        normalized["watchlist_rights_confirmed"] = (
+            "true"
+            if str(values.get("watchlist_rights_confirmed", "false")).strip().lower() == "true"
+            else "false"
+        )
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary_path = self.path.with_suffix(".tmp")
         with temporary_path.open("w", encoding="utf-8") as config_file:
@@ -472,28 +551,41 @@ def _spotify_tracks_from_embed_data(data: Dict[str, Any], item_type: str) -> Lis
     return parsed
 
 
+def _beatport_page_html(url: str, timeout: int = 20) -> str:
+    """Read public Beatport pages with browser-compatible TLS and HTTP headers."""
+    validate_source_url("beatport", url)
+    try:
+        from curl_cffi import requests as browser_requests
+        from curl_cffi.requests.exceptions import RequestException
+    except ImportError as error:
+        raise InputError("Beatport support needs an update. Restart the app through launch.py to install its browser-compatible connection support.") from error
+    try:
+        response = browser_requests.get(
+            url, impersonate="chrome", headers={"Accept-Language": "en-US,en;q=0.9"}, timeout=timeout
+        )
+    except RequestException as error:
+        raise InputError("Beatport could not be reached. Check your connection and try again.") from error
+    status = response.status_code
+    challenge = response.headers.get("cf-mitigated", "").lower() == "challenge" or bool(
+        re.search(r"<title>\s*(?:Just a moment|Attention Required)", response.text[:5000], re.I)
+    )
+    if status in {401, 403} or challenge:
+        raise InputError("Beatport requires a browser check or sign-in. Open the link in your browser to confirm it is public, then retry later. You can also import its track list as TXT/CSV.")
+    if status == 404:
+        raise InputError("This Beatport page was not found. Check that the playlist link is public and still exists.")
+    if status == 429:
+        raise InputError("Too many Beatport requests. Wait a few minutes before trying again.")
+    if status >= 500:
+        raise InputError("Beatport is temporarily unavailable. Try again later.")
+    if not 200 <= status < 300:
+        raise InputError(f"Beatport returned HTTP {status}. Try opening the public link in your browser.")
+    return response.text
+
+
 def beatport_tracks(url: str) -> List[Track]:
     """Read track metadata from a public Beatport page without reading audio."""
-    try:
-        import requests
-    except ImportError as error:
-        raise InputError("Beatport support is still installing. Restart the app and try again.") from error
-
-    validate_source_url("beatport", url)
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-        ),
-        "Accept-Language": "en-US,en;q=0.9",
-    }
-    try:
-        response = requests.get(url, headers=headers, timeout=20)
-        response.raise_for_status()
-    except requests.RequestException as error:
-        raise InputError("Beatport could not open this link. Check the link and try again.") from error
-
-    tracks = _tracks_from_beatport_html(response.text)
+    page_html = _beatport_page_html(url)
+    tracks = _tracks_from_beatport_html(page_html)
     if not tracks:
         raise InputError(
             "No tracks were found on this Beatport page. The page may be private or "
@@ -840,24 +932,12 @@ def beatport_catalog_match(track: Track) -> Optional[Track]:
     query = track.search_query.strip()
     if not query:
         return None
-    try:
-        import requests
-    except ImportError:
-        return None
     url = "https://www.beatport.com/search/tracks?q=" + quote_plus(query)
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-        ),
-        "Accept-Language": "en-US,en;q=0.9",
-    }
     try:
-        response = requests.get(url, headers=headers, timeout=12)
-        response.raise_for_status()
-    except requests.RequestException:
+        page_html = _beatport_page_html(url, timeout=12)
+    except InputError:
         return None
-    return pick_catalog_track(track, _tracks_from_beatport_html(response.text))
+    return pick_catalog_track(track, _tracks_from_beatport_html(page_html))
 
 
 def pick_catalog_track(wanted: Track, candidates: List[Track]) -> Optional[Track]:
@@ -894,12 +974,13 @@ def pick_catalog_track(wanted: Track, candidates: List[Track]) -> Optional[Track
 
 def merge_catalog_track(track: Track, match: Track) -> Track:
     """Fill missing genre, BPM, key, and release date from a catalog match."""
+    from genre_sources import useful_genre
     return replace(
         track,
         bpm=track.bpm or match.bpm,
         musical_key=track.musical_key or match.musical_key,
         camelot=track.camelot or match.camelot,
-        genre=track.genre or match.genre,
+        genre=track.genre if useful_genre(track.genre) else match.genre if useful_genre(match.genre) else "",
         mix_name=track.mix_name or match.mix_name,
         released_at=track.released_at or match.released_at,
         analysis_source=track.analysis_source or match.analysis_source or "beatport",
@@ -1142,6 +1223,17 @@ _YOUTUBE_LONG_SET_HINTS = (
 )
 
 
+_YOUTUBE_OFFICIAL_VIDEO = re.compile(
+    r"\bofficial\s+(?:music\s+)?video\b|\bofficial\s+visuali[sz]er\b",
+    re.I,
+)
+
+
+def is_official_video_title(title: Any) -> bool:
+    """Return True for YouTube results explicitly marked as an official video."""
+    return bool(_YOUTUBE_OFFICIAL_VIDEO.search(str(title or "")))
+
+
 def _normalized_search_tokens(value: str) -> set:
     return set(re.findall(r"[a-z0-9]+", value.casefold()))
 
@@ -1152,6 +1244,8 @@ def choose_youtube_result(track: Track, entries: List[Dict[str, Any]]) -> Option
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        if is_official_video_title(entry.get("title")):
+            continue
         scored.append((_youtube_match_score(track, entry), entry))
     if not scored:
         return None
@@ -1160,7 +1254,9 @@ def choose_youtube_result(track: Track, entries: List[Dict[str, Any]]) -> Option
 
 
 def _youtube_match_score(track: Track, entry: Dict[str, Any]) -> float:
-    video_title = str(entry.get("title") or "")
+    video_title = str(entry.get("title") or "").strip()
+    if is_official_video_title(video_title):
+        return -999.0
     query_tokens = _normalized_search_tokens(track.search_query)
     title_tokens = _normalized_search_tokens(video_title)
     score = (len(query_tokens & title_tokens) / len(query_tokens)) if query_tokens else 0.0
@@ -1224,6 +1320,8 @@ def youtube_search_hits(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         except (TypeError, ValueError):
             duration = 0
         title = str(entry.get("title") or "YouTube item").strip()
+        if is_official_video_title(title):
+            continue
         hits.append({
             "title": title,
             "channel": str(entry.get("uploader") or entry.get("channel") or "").strip(),
@@ -1299,6 +1397,23 @@ def year_month_save_directory(
         return root
     stamp = when or datetime.now()
     return root / f"{stamp:%Y}" / f"{stamp:%m}"
+
+
+def year_save_directory(root: Path, when: Optional[datetime] = None) -> Path:
+    """Return the parent year folder <library>/YYYY."""
+    stamp = when or datetime.now()
+    return root / f"{stamp:%Y}"
+
+
+def track_release_year(
+    track: Track,
+    fallback: Optional[datetime] = None,
+) -> Tuple[int, bool]:
+    """Return (year, known). Providers supply the date; otherwise use fallback."""
+    parsed = parse_provider_datetime(track.released_at)
+    if parsed and 1900 <= parsed.year <= 2100:
+        return parsed.year, True
+    return (fallback or datetime.now()).year, False
 
 
 _PROVIDER_DATE_KEYS = (
@@ -1435,7 +1550,8 @@ def rekordbox_file_tags(track: Track, payload: Dict[str, Any]) -> Dict[str, str]
             tags["title"] = track.title
         if track.artist:
             tags["artist"] = track.artist
-    if track.genre:
+    from genre_sources import useful_genre
+    if useful_genre(track.genre):
         tags["genre"] = track.genre
     if track.bpm:
         tags["TBPM"] = str(track.bpm)
@@ -1537,7 +1653,7 @@ class LibraryHistory:
 
     def __init__(self, history_path: Optional[Path] = None) -> None:
         self.path = history_path or application_data_directory() / "history.json"
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def entries(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -1577,40 +1693,45 @@ class LibraryHistory:
             "source": source,
             "source_url": source_url,
             "playlist_id": playlist_id,
-            "downloaded_at": datetime.now(timezone.utc).isoformat(),
+            "downloaded_at": datetime.now(timezone.utc).isoformat() if source != "existing" else "",
+            "download_confirmed": source != "existing",
+            "released_at": track.released_at,
             "available": True,
         }
         with self._lock:
             existing = self._read_unlocked()
+            previous = next((item for item in existing if str(item.get("path")) == str(resolved)), None)
+            if previous:
+                if source == "existing":
+                    confirmed = previous.get("download_confirmed", previous.get("source") != "existing")
+                    entry["download_confirmed"] = confirmed
+                    entry["downloaded_at"] = previous.get("downloaded_at", "") if confirmed else ""
+                entry["released_at"] = track.released_at or previous.get("released_at", "")
+                entry = {**previous, **entry, "id": previous["id"], "archived": previous.get("archived", False)}
             existing = [item for item in existing if str(item.get("path")) != str(resolved)]
             existing.insert(0, entry)
-            self._write_unlocked(existing[:2000])
+            self._write_unlocked(existing)
         return entry
 
+    def set_archived(self, entry_ids: List[str], archived: bool) -> None:
+        """Persist history visibility without touching the audio files."""
+        if not isinstance(entry_ids, list) or not entry_ids or any(not isinstance(item, str) for item in entry_ids):
+            raise InputError("Choose one or more history items.")
+        if not isinstance(archived, bool):
+            raise InputError("Archive state must be true or false.")
+        with self._lock:
+            entries = self._read_unlocked()
+            selected = set(entry_ids)
+            if not selected.issubset({entry.get("id") for entry in entries}):
+                raise InputError("A history item was not found. Refresh the library and try again.")
+            for entry in entries:
+                if entry.get("id") in selected:
+                    entry["archived"] = archived
+            self._write_unlocked(entries)
+
     def scan(self, directory: Path) -> Dict[str, Any]:
-        root = directory.expanduser().resolve()
-        if not root.is_dir():
-            raise InputError("The selected music folder does not exist yet.")
-        files = [
-            path for path in root.rglob("*")
-            if path.is_file() and path.suffix.casefold() in AUDIO_EXTENSIONS
-        ]
-        indexed_paths = {str(Path(item["path"]).resolve()) for item in self.entries()}
-        return {
-            "directory": str(root),
-            "total": len(files),
-            "tracked": sum(str(path.resolve()) in indexed_paths for path in files),
-            "untracked": sum(str(path.resolve()) not in indexed_paths for path in files),
-            "files": [
-                {
-                    "name": path.name,
-                    "path": str(path.resolve()),
-                    "format": path.suffix.lstrip(".").lower(),
-                    "tracked": str(path.resolve()) in indexed_paths,
-                }
-                for path in sorted(files, key=lambda item: item.name.casefold())[:500]
-            ],
-        }
+        from library_metadata import scan_library
+        return scan_library(self, directory)
 
     def audio_index(self, directory: Path) -> Dict[str, Path]:
         """Map normalized artist-title keys to audio files under a library root."""
@@ -1620,6 +1741,11 @@ class LibraryHistory:
         for path in directory.rglob("*"):
             if path.is_file() and path.suffix.casefold() in AUDIO_EXTENSIONS:
                 index.setdefault(normalized_track_key(path.name), path)
+                from library_metadata import read_tags
+                tags = read_tags(path)
+                if tags.get("title") and tags.get("artist"):
+                    key = normalized_track_key(f"{tags['artist']} {tags['title']}")
+                    index.setdefault(key, path)
         return index
 
     def find_existing(
@@ -1634,7 +1760,13 @@ class LibraryHistory:
             f"{track.artist} {track.title}" if track.artist else track.title
         )
         lookup = index if index is not None else self.audio_index(directory)
-        return lookup.get(desired)
+        candidate = lookup.get(desired)
+        if candidate and track.duration_ms:
+            from library_metadata import read_tags
+            duration = read_tags(candidate).get("duration_ms", 0)
+            if duration and abs(duration - track.duration_ms) > 5000:
+                return None
+        return candidate
 
     def resolve_media(self, entry_id: str) -> Path:
         for entry in self.entries():
@@ -1644,6 +1776,72 @@ class LibraryHistory:
                     return path
                 raise InputError("That audio file is no longer available.")
         raise InputError("That history item was not found.")
+
+    def mp3_tags(self, entry_id: str, updates: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+        """Read or edit embedded ID3, preserving unrelated frames and artwork."""
+        path = self.resolve_media(entry_id)
+        if path.suffix.lower() != ".mp3":
+            raise InputError("ID3 editing is available for MP3 files.")
+        try:
+            from mutagen.id3 import ID3, ID3NoHeaderError, Frames, COMM
+        except ImportError as error:
+            raise InputError("Tag editing needs mutagen. Restart the app to install dependencies.") from error
+        fields = {"title": "TIT2", "artist": "TPE1", "album": "TALB", "genre": "TCON",
+                  "bpm": "TBPM", "key": "TKEY", "year": "TDRC", "grouping": "TIT1", "comment": "COMM"}
+        with self._lock:
+            try:
+                try:
+                    tags = ID3(path)
+                except ID3NoHeaderError:
+                    tags = ID3()
+                if updates is not None:
+                    values = {name: str(updates[name]).strip() for name in fields if name in updates}
+                    bpm = values.get("bpm", "")
+                    if bpm and (not re.fullmatch(r"\d+(?:\.\d+)?", bpm) or not 0 < float(bpm) <= 999):
+                        raise InputError("BPM must be a number between 0 and 999.")
+                    if values.get("key"):
+                        key = rekordbox_key(values["key"])
+                        if not key:
+                            raise InputError("Use a musical key such as Am or a Camelot key such as 8A.")
+                        values["key"] = key
+                    before = {name: str(tags.get(frame, "")) for name, frame in fields.items()}
+                    before["comment"] = str(next(iter(tags.getall("COMM")), ""))
+                    changed_fields = [name for name in values if values[name] != before[name]]
+                    for name, value in values.items():
+                        frame = fields[name]
+                        tags.delall(frame)
+                        if value:
+                            tags.add(COMM(encoding=1, lang="eng", desc="", text=[value]) if frame == "COMM"
+                                     else Frames[frame](encoding=1, text=[value]))
+                    tags.save(path, v2_version=3)
+                    entries = self._read_unlocked()
+                    for entry in entries:
+                        if entry.get("id") == entry_id:
+                            for name in ("title", "artist"):
+                                if name in values:
+                                    entry[name] = values[name]
+                            entry["label"] = " - ".join(filter(None, (entry.get("artist"), entry.get("title")))) or path.stem
+                            from library_metadata import cache_tags, read_tags
+                            cache_tags(entry, read_tags(path), "manual", changed_fields)
+                    self._write_unlocked(entries)
+                result = {name: str(tags.get(frame, "")) for name, frame in fields.items()}
+                result["comment"] = str(next(iter(tags.getall("COMM")), ""))
+                result["camelot"] = camelot_from_key(result["key"])
+                return result
+            except (OSError, ValueError) as error:
+                raise InputError(str(error)) from error
+
+    def export_playlist(self, entry_id: str, name: str = "") -> Dict[str, str]:
+        entries = self.entries()
+        selected = next((item for item in entries if item["id"] == entry_id), None)
+        if selected is None:
+            raise InputError("That history item was not found.")
+        paths = [Path(item["path"]) for item in reversed(entries)
+                 if item.get("playlist_id") == selected.get("playlist_id") and item["available"]]
+        if not paths:
+            raise InputError("No files are available for this playlist.")
+        path = DownloadManager(self)._write_m3u8(paths[0].parent, name or "DJ Playlist", paths)
+        return {"rekordbox": str(path), "serato": str(path.with_suffix(".m3u"))}
 
     def _read_unlocked(self) -> List[Dict[str, Any]]:
         try:
@@ -1684,6 +1882,7 @@ class DownloadManager:
         if not output_value:
             raise InputError("Choose a music folder first.")
         output_directory = Path(output_value).expanduser()
+        inbox_directory(output_directory, payload)
         job_id = str(uuid.uuid4())
         job = {
             "id": job_id,
@@ -1847,10 +2046,16 @@ class DownloadManager:
     def _run(self, job_id: str, payload: Dict[str, Any], output_directory: Path) -> None:
         try:
             library_root = output_directory
+            download_root = inbox_directory(library_root, payload)
             started_at = datetime.now()
-            use_year_month = bool(payload.get("year_month_folders"))
-            default_directory = year_month_save_directory(library_root, use_year_month, started_at)
+            use_year_folders = bool(payload.get("year_folders"))
+            use_year_month = bool(payload.get("year_month_folders")) and not use_year_folders
+            if use_year_folders:
+                default_directory = year_save_directory(library_root, started_at)
+            else:
+                default_directory = year_month_save_directory(download_root, use_year_month, started_at)
             work_payload = dict(payload)
+            history_playlist_id = str(work_payload.get("playlist_id") or "").strip() or job_id
             tracks = self._tracks_for_payload(work_payload)
             self._checkpoint(job_id)
             self._update(
@@ -1860,7 +2065,12 @@ class DownloadManager:
                 output_dir=str(default_directory),
                 message=f"Downloading {len(tracks)} track{'s' if len(tracks) != 1 else ''}…",
             )
-            if use_year_month:
+            if use_year_folders:
+                self._log(
+                    job_id,
+                    "Saving in year folders inside the music library from the release date, or this year if unknown",
+                )
+            elif use_year_month:
                 self._log(
                     job_id,
                     "Saving in year/month folders from the provider date, or today if unknown",
@@ -1880,14 +2090,24 @@ class DownloadManager:
                     break
                 track = self._enrich_track(job_id, track)
                 stamp = crate_datetime(track, started_at)
-                save_directory = year_month_save_directory(library_root, use_year_month, stamp)
                 track_payload = dict(work_payload)
-                if use_year_month:
+                if use_year_folders:
+                    year, year_known = track_release_year(track, started_at)
+                    save_directory = year_save_directory(library_root, datetime(year, 1, 1))
+                    track_payload["crate"] = f"{year:04d}"
+                    save_directory.mkdir(parents=True, exist_ok=True)
+                    if not year_known:
+                        self._log(job_id, f"Release year unknown for {track.label}; using {year}")
+                    elif save_directory != default_directory:
+                        self._log(job_id, f"Release year {year}: {save_directory}")
+                elif use_year_month:
+                    save_directory = year_month_save_directory(download_root, True, stamp)
                     track_payload["crate"] = f"{stamp:%Y-%m}"
                     save_directory.mkdir(parents=True, exist_ok=True)
                     if save_directory != default_directory:
                         self._log(job_id, f"Provider date {stamp:%Y-%m}: {save_directory}")
                 else:
+                    save_directory = year_month_save_directory(download_root, False, stamp)
                     save_directory.mkdir(parents=True, exist_ok=True)
                 self._update(job_id, current=track.label, message=f"Downloading {index} of {len(tracks)}")
                 self._log(job_id, f"[{index}/{len(tracks)}] {track.label}")
@@ -1898,7 +2118,7 @@ class DownloadManager:
                         track,
                         "existing",
                         existing_path.suffix.lstrip("."),
-                        job_id,
+                        history_playlist_id,
                         str(work_payload.get("url", "")),
                     )
                     with self._lock:
@@ -1907,9 +2127,13 @@ class DownloadManager:
                             "label": track.label,
                             "status": "existing",
                             "media_id": history_entry["id"],
+                            "path": str(existing_path),
+                            "released_at": track.released_at,
                         })
                     saved_paths.append(existing_path)
-                    stem_paths.extend(self._write_dj_assets(job_id, existing_path, track, track_payload))
+                    from library_metadata import refresh_entry
+                    refresh_entry(self.history, history_entry["id"])
+                    # Existing audio and manual tags are left untouched during duplicate checks.
                     self._log(job_id, f"Already in library: {existing_path.name}")
                     continue
                 try:
@@ -1920,7 +2144,7 @@ class DownloadManager:
                         track,
                         str(work_payload.get("source")),
                         str(work_payload.get("audio_format", "mp3")),
-                        job_id,
+                        history_playlist_id,
                         str(work_payload.get("url", "")),
                     )
                     with self._lock:
@@ -1929,9 +2153,15 @@ class DownloadManager:
                             "label": track.label,
                             "status": "downloaded",
                             "media_id": history_entry["id"],
+                            "path": str(saved_path),
+                            "released_at": track.released_at,
                         })
                     saved_paths.append(saved_path)
                     stem_paths.extend(self._write_dj_assets(job_id, saved_path, track, track_payload))
+                    from library_metadata import refresh_entry
+                    refresh_entry(self.history, history_entry["id"],
+                                  "catalog:" + track.analysis_source if track.analysis_source else "file",
+                                  ["genre", "bpm", "key"])
                     self._log(job_id, f"Saved: {saved_path.name}")
                 except DownloadStopped:
                     stopped_early = True
@@ -1954,10 +2184,13 @@ class DownloadManager:
                         if "sign in to confirm you're not a bot" in str(error).lower():
                             self._jobs[job_id]["needs_browser_cookies"] = True
                     self._log(job_id, f"Could not download {track.label}: {error}")
-            playlist_directory = playlist_crate_directory(
-                library_root, use_year_month, saved_paths, started_at
-            )
-            if use_year_month and saved_paths:
+            if use_year_folders:
+                playlist_directory = library_root / "_playlists"
+            else:
+                playlist_directory = playlist_crate_directory(
+                    download_root, use_year_month, saved_paths, started_at
+                )
+            if (use_year_folders or use_year_month) and saved_paths:
                 playlist_directory.mkdir(parents=True, exist_ok=True)
                 self._update(job_id, output_dir=str(playlist_directory))
             if work_payload.get("rekordbox_playlist") and saved_paths:
@@ -2135,12 +2368,15 @@ class DownloadManager:
         for entry in playlist.get("entries") or []:
             if not entry:
                 continue
+            title = str(entry.get("title") or "YouTube item")
+            if is_official_video_title(title):
+                continue
             entry_url = entry.get("webpage_url") or entry.get("url")
             if entry.get("ie_key") == "Youtube" and entry_url and not str(entry_url).startswith("http"):
                 entry_url = f"https://www.youtube.com/watch?v={entry_url}"
             if entry_url:
                 tracks.append(Track(
-                    title=str(entry.get("title") or "YouTube item"),
+                    title=title,
                     direct_url=str(entry_url),
                     released_at=release_date_text(entry),
                 ))
@@ -2263,7 +2499,8 @@ class DownloadManager:
 
     def _enrich_track(self, job_id: str, track: Track) -> Track:
         """Fill missing genre, BPM, and key from Beatport before the file is saved."""
-        if track.bpm and track.genre and (track.musical_key or track.camelot):
+        from genre_sources import useful_genre
+        if track.bpm and useful_genre(track.genre) and (track.musical_key or track.camelot):
             return track
         try:
             match = self.catalog_match(track)
@@ -2339,6 +2576,7 @@ class DownloadManager:
             except ValueError:
                 lines.append(str(path.resolve()))
         playlist_path.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+        playlist_path.with_suffix(".m3u").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return playlist_path
 
     def _progress_hook(self, job_id: str, label: str) -> Callable[[Dict[str, Any]], None]:
@@ -2353,6 +2591,1118 @@ class DownloadManager:
                 self._update(job_id, current=f"{label} · {percentage}%")
 
         return update_progress
+
+
+# ---------------------------------------------------------------------------
+# Watched playlists
+# ---------------------------------------------------------------------------
+
+def detect_playlist_source(url: str) -> str:
+    """Return the provider name for a public playlist link, or an empty string."""
+    value = str(url or "").strip()
+    if not value:
+        return ""
+    if value.casefold().startswith("spotify:"):
+        return "spotify"
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"}:
+        return ""
+    host = parsed.netloc.lower().split(":")[0]
+    if host.startswith("www."):
+        host = host[4:]
+    if host == "open.spotify.com":
+        return "spotify"
+    if host in {"youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}:
+        return "youtube"
+    if host == "beatport.com":
+        return "beatport"
+    if host == "bandcamp.com" or host.endswith(".bandcamp.com"):
+        return "bandcamp"
+    return ""
+
+
+def youtube_playlist_id(url: str) -> str:
+    """Return the list ID from a YouTube playlist link, or an empty string."""
+    parsed = urlparse(str(url or "").strip())
+    host = parsed.netloc.lower().split(":")[0]
+    if host.startswith("www."):
+        host = host[4:]
+    if parsed.scheme not in {"http", "https"} or host not in {
+        "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
+    }:
+        return ""
+    values = parse_qs(parsed.query).get("list", [])
+    return values[0].strip() if values else ""
+
+
+def validate_watchlist_url(url: str) -> Tuple[str, str]:
+    """Validate that a watched link is a playlist/album and return its source."""
+    value = str(url or "").strip()
+    if not value:
+        raise InputError("Paste a playlist link first.")
+    source = detect_playlist_source(value)
+    if not source:
+        raise InputError("Paste a public YouTube, Spotify, Beatport, or Bandcamp playlist link.")
+    if source == "spotify":
+        item_type, _item_id = parse_spotify_url(value)
+        if item_type != "playlist":
+            raise InputError("Use a Spotify playlist link, not a single track.")
+    elif source == "youtube":
+        validate_source_url("youtube", value)
+        if not youtube_playlist_id(value):
+            raise InputError("Use a YouTube playlist link that contains a playlist ID.")
+    elif source == "beatport":
+        validate_source_url("beatport", value)
+        if "/playlist" not in urlparse(value).path.casefold():
+            raise InputError("Use a Beatport playlist link, not a single track.")
+    elif source == "bandcamp":
+        item_type, _slug = parse_bandcamp_url(value)
+        if item_type != "album":
+            raise InputError("Use a Bandcamp album link as the playlist.")
+    return source, value
+
+
+def _watchlist_folder_fallback(source: str, url: str) -> str:
+    token = ""
+    try:
+        if source == "spotify":
+            _item_type, token = parse_spotify_url(url)
+        elif source == "youtube":
+            token = youtube_playlist_id(url)
+        elif source == "beatport":
+            token = Path(urlparse(url).path).name
+        elif source == "bandcamp":
+            _item_type, token = parse_bandcamp_url(url)
+    except InputError:
+        token = ""
+    return f"{source}-{token or uuid.uuid4().hex[:8]}"
+
+
+def validate_watchlist_folder(value: Any) -> str:
+    """Validate the relative subfolder used for a watched playlist."""
+    try:
+        return validate_inbox_folder(value)
+    except InputError as error:
+        raise InputError(
+            "Choose a playlist subfolder inside your music library, for example Chill Mix."
+        ) from error
+
+
+def _watchlist_enabled(value: Any, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in {"false", "0", "no", "off"}
+
+
+def normalize_watched_playlist(
+    item: Dict[str, Any],
+    used_ids: Optional[set] = None,
+) -> Dict[str, Any]:
+    """Validate and normalize one watched playlist configuration."""
+    if not isinstance(item, dict):
+        raise InputError("Each watched playlist must be a list entry.")
+    source, url = validate_watchlist_url(str(item.get("url") or ""))
+    name = str(item.get("name") or "").strip()
+    folder_value = str(item.get("folder") or "").strip()
+    if not folder_value:
+        fallback = name or _watchlist_folder_fallback(source, url)
+        folder_value = safe_filename(fallback, "playlist")
+    folder = validate_watchlist_folder(folder_value)
+    playlist_id = str(item.get("id") or "").strip()
+    if not playlist_id or (used_ids is not None and playlist_id in used_ids):
+        playlist_id = uuid.uuid5(uuid.NAMESPACE_URL, url).hex[:12]
+    return {
+        "id": playlist_id,
+        "name": name or folder,
+        "url": url,
+        "source": source,
+        "folder": folder,
+        "enabled": _watchlist_enabled(item.get("enabled"), True),
+        "year_folders": _watchlist_enabled(item.get("year_folders"), False),
+    }
+
+
+def _parse_watched_playlist_entries(value: Any) -> List[Any]:
+    if isinstance(value, list):
+        return value
+    text = str(value or "[]").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError) as error:
+        raise InputError("The watched playlists configuration is not valid.") from error
+    if not isinstance(parsed, list):
+        raise InputError("The watched playlists configuration must be a list.")
+    return parsed
+
+
+def normalize_watched_playlists(entries: Any) -> List[Dict[str, Any]]:
+    """Validate a watched playlist list, including unique IDs, URLs, and folders."""
+    if not isinstance(entries, list):
+        raise InputError("Watched playlists must be a list.")
+    normalized: List[Dict[str, Any]] = []
+    used_ids: set = set()
+    used_urls: set = set()
+    used_folders: set = set()
+    for item in entries:
+        playlist = normalize_watched_playlist(item, used_ids)
+        url_key = playlist["url"].casefold()
+        if url_key in used_urls:
+            raise InputError(f"This playlist is already in the watched list: {playlist['url']}")
+        folder_key = playlist["folder"].strip("/").casefold()
+        if folder_key in used_folders:
+            raise InputError(
+                f"Each watched playlist needs a different subfolder; '{playlist['folder']}' is already used."
+            )
+        used_ids.add(playlist["id"])
+        used_urls.add(url_key)
+        used_folders.add(folder_key)
+        normalized.append(playlist)
+    return normalized
+
+
+def load_watched_playlists(settings: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Read the validated watched playlist list from loaded settings."""
+    try:
+        raw = json.loads(settings.get("watched_playlists") or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict) and item.get("id") and item.get("url")]
+
+
+def watchlist_track_key(track: Track) -> str:
+    """Stable identity for a track inside a watched playlist snapshot."""
+    if track.direct_url:
+        return "url:" + track.direct_url.strip().casefold()
+    value = f"{track.artist} {track.title}"
+    value = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE)
+    return "track:" + re.sub(r"\s+", " ", value).strip().casefold()
+
+
+def watchlist_prepared_track(track: Track) -> Dict[str, Any]:
+    """Serialize a Track for DownloadManager's prepared_tracks payload."""
+    return {
+        "title": track.title,
+        "artist": track.artist,
+        "direct_url": track.direct_url,
+        "duration_ms": track.duration_ms,
+        "bpm": track.bpm,
+        "musical_key": track.musical_key,
+        "camelot": track.camelot,
+        "genre": track.genre,
+        "mix_name": track.mix_name,
+        "analysis_source": track.analysis_source,
+        "released_at": track.released_at,
+        "included": True,
+    }
+
+
+def _watchlist_interval_minutes(settings: Dict[str, str]) -> int:
+    try:
+        return max(0, min(10_080, int(float(str(settings.get("watchlist_interval_minutes", "0") or "0")))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _utc_now_iso(moment: Optional[datetime] = None) -> str:
+    value = moment or datetime.now(timezone.utc)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _parse_utc_datetime(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def watchlist_download_payload(
+    playlist: Dict[str, Any],
+    settings: Dict[str, str],
+    tracks: List[Track],
+) -> Dict[str, Any]:
+    """Build a DownloadManager payload that saves into the playlist's subfolder."""
+    folder = str(playlist.get("folder") or "").strip()
+    if not folder:
+        fallback = playlist.get("name") or _watchlist_folder_fallback(
+            str(playlist.get("source") or ""), str(playlist.get("url") or "")
+        )
+        folder = validate_watchlist_folder(safe_filename(fallback, "playlist"))
+    output_dir = Path(str(settings.get("download_dir") or DEFAULT_LIBRARY_DIRECTORY)).expanduser()
+    use_year_folders = (
+        playlist.get("year_folders") is True
+        or str(playlist.get("year_folders", "")).strip().lower() == "true"
+        or str(settings.get("year_folders", "false")).lower() == "true"
+    )
+    return {
+        "source": str(playlist.get("source") or ""),
+        "url": str(playlist.get("url") or ""),
+        "output_dir": str(output_dir),
+        "inbox_folder": folder,
+        "rights_confirmed": True,
+        "audio_format": str(settings.get("audio_format") or "mp3"),
+        "year_folders": use_year_folders,
+        "year_month_folders": (
+            False if use_year_folders
+            else str(settings.get("year_month_folders", "false")).lower() == "true"
+        ),
+        "rekordbox_playlist": str(settings.get("rekordbox_playlist", "true")).lower() == "true",
+        "extract_suggested_stems": str(settings.get("extract_suggested_stems", "false")).lower() == "true",
+        "youtube_browser": str(settings.get("youtube_browser", "")),
+        "download_type": "playlist" if playlist.get("source") == "youtube" else "single",
+        "playlist_name": str(playlist.get("name") or folder),
+        "playlist_id": str(playlist.get("id") or ""),
+        "prepared_tracks": [watchlist_prepared_track(track) for track in tracks],
+    }
+
+
+class WatchlistState:
+    """Persistent snapshot and downloaded-track keys for watched playlists."""
+
+    def __init__(self, state_path: Optional[Path] = None) -> None:
+        self.path = state_path or application_data_directory() / "watchlist_state.json"
+        self._lock = threading.RLock()
+
+    def _read_unlocked(self) -> Dict[str, Any]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return {"playlists": {}}
+        if not isinstance(raw, dict) or not isinstance(raw.get("playlists"), dict):
+            return {"playlists": {}}
+        return raw
+
+    def _write_unlocked(self, data: Dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(self.path)
+
+    def entry(self, playlist_id: str) -> Dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._read_unlocked()["playlists"].get(playlist_id) or {})
+
+    def entries(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            return copy.deepcopy(self._read_unlocked()["playlists"])
+
+    def update(self, playlist_id: str, **fields: Any) -> Dict[str, Any]:
+        with self._lock:
+            data = self._read_unlocked()
+            entry = dict(data["playlists"].get(playlist_id) or {})
+            entry.update(fields)
+            data["playlists"][playlist_id] = entry
+            self._write_unlocked(data)
+            return copy.deepcopy(entry)
+
+    def forget(self, playlist_id: str) -> None:
+        with self._lock:
+            data = self._read_unlocked()
+            if playlist_id in data["playlists"]:
+                del data["playlists"][playlist_id]
+                self._write_unlocked(data)
+
+
+class WatchlistTasks:
+    """Detect additions to watched playlists and download them in the background."""
+
+    def __init__(
+        self,
+        config_store: ConfigStore,
+        download_manager: DownloadManager,
+        state: Optional[WatchlistState] = None,
+        tick_seconds: float = 15.0,
+        playlist_store: Optional[PlaylistStore] = None,
+    ) -> None:
+        self.config_store = config_store
+        self.download_manager = download_manager
+        self.state = state or WatchlistState()
+        config_path = getattr(config_store, "path", None)
+        base_directory = (
+            Path(config_path).parent
+            if isinstance(config_path, (str, Path))
+            else application_data_directory()
+        )
+        self.playlist_store = playlist_store or PlaylistStore(base_directory / "playlists.json")
+        self.tick_seconds = max(0.05, float(tick_seconds))
+        self._lock = threading.RLock()
+        self._checking = False
+        self._task: Optional[Dict[str, Any]] = None
+        self._current_job_id = ""
+        self._current_playlist_id = ""
+        self._cancel_check = threading.Event()
+        self._scheduler_stop = threading.Event()
+        self._scheduler_thread: Optional[threading.Thread] = None
+
+    def playlists(self) -> List[Dict[str, Any]]:
+        return load_watched_playlists(self.config_store.load())
+
+    def save_playlists(self, entries: Any) -> List[Dict[str, Any]]:
+        return self.save_configuration(entries)
+
+    def save_configuration(
+        self,
+        entries: Any,
+        interval_minutes: Any = None,
+        rights_confirmed: Any = None,
+    ) -> List[Dict[str, Any]]:
+        """Persist watched playlists, interval, and rights confirmation together."""
+        normalized = normalize_watched_playlists(entries)
+        settings = self.config_store.load()
+        settings["watched_playlists"] = json.dumps(normalized, ensure_ascii=False)
+        if interval_minutes is not None:
+            try:
+                interval = int(float(str(interval_minutes).strip() or "0"))
+            except (TypeError, ValueError) as error:
+                raise InputError("Enter a check interval in whole minutes.") from error
+            settings["watchlist_interval_minutes"] = str(max(0, min(10_080, interval)))
+        if rights_confirmed is not None:
+            settings["watchlist_rights_confirmed"] = (
+                "true" if _watchlist_enabled(rights_confirmed, False) else "false"
+            )
+        saved = self.config_store.save(settings)
+        active_ids = {item["id"] for item in load_watched_playlists(saved)}
+        for playlist_id in list(self.state.entries()):
+            if playlist_id not in active_ids:
+                self.state.forget(playlist_id)
+                self.playlist_store.forget(playlist_id)
+        return load_watched_playlists(saved)
+
+    def snapshot(self) -> Dict[str, Any]:
+        settings = self.config_store.load()
+        states = self.state.entries()
+        history_by_path: Dict[str, Dict[str, Any]] = {}
+        history = getattr(self.download_manager, "history", None)
+        if history is not None:
+            try:
+                history_by_path = {
+                    str(Path(entry["path"]).resolve()): entry
+                    for entry in history.entries()
+                }
+            except Exception:
+                history_by_path = {}
+        with self._lock:
+            task = copy.deepcopy(self._task)
+            checking = self._checking
+            current_job_id = self._current_job_id
+            current_playlist_id = self._current_playlist_id
+        download_job: Dict[str, Any] = {}
+        if current_job_id and current_playlist_id:
+            try:
+                job = self.download_manager.snapshot(current_job_id)
+                download_job = {
+                    "playlist_id": current_playlist_id,
+                    "id": current_job_id,
+                    "state": job.get("state", ""),
+                    "current": job.get("current", ""),
+                    "total": job.get("total", 0),
+                    "completed": job.get("completed", 0),
+                    "existing": job.get("existing", 0),
+                    "failed": job.get("failed", 0),
+                    "items": job.get("items") or [],
+                }
+            except InputError:
+                download_job = {}
+        rows = []
+        for playlist in load_watched_playlists(settings):
+            state_entry = states.get(playlist["id"], {})
+            recent_batch = str(state_entry.get("last_batch_id") or state_entry.get("last_job_id") or "")
+            tracks = []
+            for track in self.playlist_store.tracks(playlist["id"]):
+                raw_path = str(track.get("path") or "")
+                resolved = str(Path(raw_path).resolve()) if raw_path else ""
+                track["is_new"] = bool(
+                    recent_batch and str(track.get("batch") or "") == recent_batch
+                )
+                track["available"] = bool(raw_path and Path(raw_path).is_file())
+                history_entry = history_by_path.get(resolved, {})
+                track["media_id"] = str(history_entry.get("id") or "")
+                track["tags"] = dict(history_entry.get("tags") or {})
+                track["camelot"] = str(history_entry.get("camelot") or "")
+                track["duration_ms"] = int(history_entry.get("duration_ms") or 0)
+                tracks.append(track)
+            rows.append({**playlist, "state": state_entry, "tracks": tracks})
+        return {
+            "playlists": rows,
+            "task": task,
+            "checking": checking,
+            "download_job": download_job,
+            "interval_minutes": _watchlist_interval_minutes(settings),
+            "rights_confirmed": settings.get("watchlist_rights_confirmed") == "true",
+            "rekordbox_sync_enabled": settings.get("rekordbox_sync_enabled") == "true",
+            "rbsync_command": settings.get("rbsync_command", ""),
+            "rbsync_allow_untested": settings.get("rbsync_allow_untested") == "true",
+            "scheduler_running": bool(
+                self._scheduler_thread and self._scheduler_thread.is_alive()
+            ),
+        }
+
+    def _require_rights(self, settings: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+        loaded = settings or self.config_store.load()
+        if loaded.get("watchlist_rights_confirmed") != "true":
+            raise InputError(
+                "Confirm that you have the rights or permission to download tracks from watched playlists first."
+            )
+        return loaded
+
+    def check_now(self, playlist_id: str = "") -> List[Dict[str, Any]]:
+        """Synchronously check one playlist, or every enabled playlist."""
+        settings = self._require_rights()
+        playlists = load_watched_playlists(settings)
+        if playlist_id:
+            selected = [item for item in playlists if item["id"] == playlist_id]
+            if not selected:
+                raise InputError("That watched playlist was not found.")
+        else:
+            selected = [item for item in playlists if item.get("enabled", True)]
+            if not selected:
+                raise InputError("Add and enable a watched playlist first.")
+        return [
+            self._check_playlist(playlist, settings=settings, trigger="manual")
+            for playlist in selected
+        ]
+
+    def start_check(self, playlist_id: str = "") -> Dict[str, Any]:
+        """Start an asynchronous check for one playlist or all enabled ones."""
+        settings = self._require_rights()
+        playlists = load_watched_playlists(settings)
+        if playlist_id:
+            selected = [item for item in playlists if item["id"] == playlist_id]
+            if not selected:
+                raise InputError("That watched playlist was not found.")
+        else:
+            selected = [item for item in playlists if item.get("enabled", True)]
+            if not selected:
+                raise InputError("Add and enable a watched playlist first.")
+        return self._start_async([item["id"] for item in selected], "manual")
+
+    def stop(self) -> Dict[str, Any]:
+        """Cancel the active check and stop its current download job."""
+        with self._lock:
+            active = self._checking
+            job_id = self._current_job_id
+        if not active:
+            return self.snapshot()
+        self._cancel_check.set()
+        if job_id:
+            try:
+                self.download_manager.stop(job_id)
+            except InputError:
+                pass
+        return self.snapshot()
+
+    def start_scheduler(self) -> None:
+        """Run due checks periodically while the app is open."""
+        with self._lock:
+            if self._scheduler_thread and self._scheduler_thread.is_alive():
+                return
+            self._scheduler_stop.clear()
+            self._scheduler_thread = threading.Thread(
+                target=self._scheduler_loop,
+                name="music-watchlist-scheduler",
+                daemon=True,
+            )
+            self._scheduler_thread.start()
+
+    def stop_scheduler(self) -> None:
+        self._scheduler_stop.set()
+        thread = self._scheduler_thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=2)
+
+    def due_playlists(self, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        """Return enabled playlists whose interval has elapsed since the last check."""
+        settings = self.config_store.load()
+        interval = _watchlist_interval_minutes(settings)
+        if interval <= 0 or settings.get("watchlist_rights_confirmed") != "true":
+            return []
+        moment = now or datetime.now(timezone.utc)
+        states = self.state.entries()
+        due: List[Dict[str, Any]] = []
+        for playlist in load_watched_playlists(settings):
+            if not playlist.get("enabled", True):
+                continue
+            last_checked = _parse_utc_datetime(
+                states.get(playlist["id"], {}).get("last_checked")
+            )
+            if last_checked is None or (moment - last_checked).total_seconds() >= interval * 60:
+                due.append(playlist)
+        return due
+
+    def run_due_checks(self, now: Optional[datetime] = None) -> List[str]:
+        """Start a background check for playlists that are due, returning their IDs."""
+        with self._lock:
+            if self._checking:
+                return []
+        due = self.due_playlists(now)
+        if not due:
+            return []
+        try:
+            self._start_async([item["id"] for item in due], "schedule")
+        except InputError:
+            return []
+        return [item["id"] for item in due]
+
+    def _scheduler_loop(self) -> None:
+        while not self._scheduler_stop.is_set():
+            try:
+                self.run_due_checks()
+            except Exception:
+                pass
+            self._scheduler_stop.wait(self.tick_seconds)
+
+    def _start_async(self, playlist_ids: List[str], trigger: str) -> Dict[str, Any]:
+        with self._lock:
+            if self._checking:
+                raise InputError("A watched playlist check is already running.")
+            self._checking = True
+            self._cancel_check.clear()
+            task_id = uuid.uuid4().hex
+            self._task = {
+                "id": task_id,
+                "state": "running",
+                "trigger": trigger,
+                "total": len(playlist_ids),
+                "completed": 0,
+                "current": "",
+                "results": [],
+                "started_at": _utc_now_iso(),
+                "finished_at": "",
+                "error": "",
+            }
+        threading.Thread(
+            target=self._run_check_ids,
+            args=(list(playlist_ids), trigger),
+            name=f"music-watchlist-{task_id[:8]}",
+            daemon=True,
+        ).start()
+        return self.snapshot()
+
+    def _update_task(self, **values: Any) -> None:
+        with self._lock:
+            if self._task is not None:
+                self._task.update(values)
+
+    def _run_check_ids(self, playlist_ids: List[str], trigger: str) -> None:
+        try:
+            settings = self._require_rights()
+            for index, playlist_id in enumerate(playlist_ids):
+                if self._cancel_check.is_set():
+                    break
+                playlist = next(
+                    (
+                        item for item in load_watched_playlists(settings)
+                        if item["id"] == playlist_id
+                    ),
+                    None,
+                )
+                if playlist is None:
+                    continue
+                self._update_task(current=str(playlist.get("name") or playlist_id))
+                try:
+                    result = self._check_playlist(playlist, settings=settings, trigger=trigger)
+                except Exception as error:
+                    message = str(error)
+                    self.state.update(
+                        playlist_id,
+                        last_status="failed",
+                        last_error=message,
+                        last_checked=_utc_now_iso(),
+                    )
+                    result = {
+                        "id": playlist_id,
+                        "name": str(playlist.get("name") or ""),
+                        "status": "failed",
+                        "error": message,
+                    }
+                with self._lock:
+                    if self._task is not None:
+                        self._task["results"].append(result)
+                        self._task["completed"] = index + 1
+            with self._lock:
+                if self._task is not None:
+                    self._task.update(
+                        state="cancelled" if self._cancel_check.is_set() else "ready",
+                        current="",
+                        finished_at=_utc_now_iso(),
+                    )
+        except Exception as error:
+            with self._lock:
+                if self._task is not None:
+                    self._task.update(
+                        state="failed",
+                        current="",
+                        error=str(error),
+                        finished_at=_utc_now_iso(),
+                    )
+        finally:
+            with self._lock:
+                self._checking = False
+                self._current_job_id = ""
+                self._cancel_check.clear()
+
+    def _playlist_tracks(
+        self,
+        playlist: Dict[str, Any],
+        settings: Dict[str, str],
+    ) -> List[Track]:
+        payload = {
+            "source": playlist["source"],
+            "url": playlist["url"],
+            "download_type": "playlist" if playlist["source"] == "youtube" else "single",
+            "youtube_browser": settings.get("youtube_browser", ""),
+        }
+        return self.download_manager._tracks_for_payload(payload)
+
+    def _library_root(self, settings: Dict[str, str]) -> Path:
+        return Path(str(settings.get("download_dir") or DEFAULT_LIBRARY_DIRECTORY)).expanduser()
+
+    def _manifest_year(self, path_value: str, track: Track, root: Path) -> str:
+        try:
+            relative = Path(path_value).resolve().relative_to(root.resolve())
+            if relative.parts and re.fullmatch(r"\d{4}", relative.parts[0]):
+                return relative.parts[0]
+        except (ValueError, OSError):
+            pass
+        parsed = parse_provider_datetime(track.released_at)
+        return f"{parsed.year:04d}" if parsed else ""
+
+    def _write_playlist_outputs(
+        self,
+        playlist: Dict[str, Any],
+        settings: Dict[str, str],
+        batch_paths: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        playlist_id = str(playlist.get("id") or "")
+        name = str(playlist.get("name") or playlist.get("folder") or playlist_id)
+        root = self._library_root(settings)
+        manifest = self.playlist_store.tracks(playlist_id)
+        existing_paths: List[Path] = []
+        seen = set()
+        for item in manifest:
+            raw = str(item.get("path") or "")
+            if not raw:
+                continue
+            path = Path(raw).expanduser()
+            if not path.is_file():
+                continue
+            resolved = str(path.resolve())
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            existing_paths.append(path.resolve())
+        if not existing_paths:
+            return {"playlist_path": "", "new_playlist_path": "", "playlist_tracks": 0}
+        directory = root / "_playlists"
+        cumulative = write_playlist_file(directory, name, existing_paths)
+        batch_file = ""
+        if batch_paths:
+            batch_valid = []
+            for raw in batch_paths:
+                path = Path(raw).expanduser()
+                if path.is_file():
+                    batch_valid.append(path.resolve())
+            if batch_valid:
+                batch_file = str(write_playlist_file(directory, f"{name} - new", batch_valid))
+        state_fields: Dict[str, Any] = {"playlist_path": str(cumulative)}
+        if batch_file:
+            state_fields["new_playlist_path"] = batch_file
+        self.state.update(playlist_id, **state_fields)
+        return {
+            "playlist_path": str(cumulative),
+            "new_playlist_path": batch_file,
+            "playlist_tracks": len(existing_paths),
+        }
+
+    def _record_rekordbox_result(self, playlist_id: str, result: Dict[str, Any]) -> None:
+        self.state.update(
+            playlist_id,
+            last_rekordbox_status=str(result.get("status") or ""),
+            last_rekordbox_message=str(result.get("message") or ""),
+            last_rekordbox_added=int(result.get("added", 0) or 0),
+            last_rekordbox_removed=int(result.get("removed", 0) or 0),
+            last_rekordbox_at=_utc_now_iso(),
+        )
+
+    def _sync_rekordbox(
+        self,
+        playlist: Dict[str, Any],
+        settings: Dict[str, str],
+        playlist_file: str,
+    ) -> Dict[str, Any]:
+        playlist_id = str(playlist.get("id") or "")
+        name = str(playlist.get("name") or playlist.get("folder") or playlist_id)
+        result = sync_playlist_to_rekordbox(
+            name,
+            playlist_file,
+            command=str(settings.get("rbsync_command", "")),
+            allow_untested=str(settings.get("rbsync_allow_untested", "false")).lower() == "true",
+            create=True,
+        )
+        self._record_rekordbox_result(playlist_id, result)
+        return result
+
+    def _refresh_playlist_outputs(
+        self,
+        playlist: Dict[str, Any],
+        settings: Dict[str, str],
+        batch_paths: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        outputs = self._write_playlist_outputs(playlist, settings, batch_paths)
+        result: Dict[str, Any] = {}
+        if (
+            str(settings.get("rekordbox_sync_enabled", "false")).lower() == "true"
+            and outputs.get("playlist_path")
+        ):
+            result = self._sync_rekordbox(playlist, settings, outputs["playlist_path"])
+        outputs["rekordbox"] = result
+        return outputs
+
+    def organize_playlist(self, playlist_id: str, dry_run: bool = False) -> Dict[str, Any]:
+        """Move a watched playlist's inbox files into <library>/<YYYY> folders."""
+        settings = self.config_store.load()
+        playlist = next(
+            (item for item in load_watched_playlists(settings) if item["id"] == playlist_id),
+            None,
+        )
+        if playlist is None:
+            raise InputError("That watched playlist was not found.")
+        from library_metadata import organize_inbox_by_year
+        history = getattr(self.download_manager, "history", None)
+        if history is None:
+            config_path = getattr(self.config_store, "path", None)
+            history_path = (
+                Path(config_path).parent / "history.json"
+                if isinstance(config_path, (str, Path))
+                else None
+            )
+            history = LibraryHistory(history_path)
+        root = self._library_root(settings)
+        name = str(playlist.get("name") or playlist.get("folder") or playlist_id)
+        result = organize_inbox_by_year(
+            history,
+            root,
+            str(playlist.get("folder") or ""),
+            playlist_store=self.playlist_store,
+            playlist_id=playlist_id,
+            playlist_name=name,
+            dry_run=dry_run,
+        )
+        if not dry_run:
+            outputs = self._write_playlist_outputs(playlist, settings)
+            if outputs.get("playlist_path"):
+                result["playlist_path"] = outputs["playlist_path"]
+            if (
+                outputs.get("playlist_path")
+                and str(settings.get("rekordbox_sync_enabled", "false")).lower() == "true"
+            ):
+                result["rekordbox"] = self._sync_rekordbox(
+                    playlist, settings, outputs["playlist_path"]
+                )
+        return result
+
+    def organize_library(self, directory: str = "", dry_run: bool = False) -> Dict[str, Any]:
+        """Move every library file not already in a year folder into <library>/<YYYY>."""
+        settings = self.config_store.load()
+        root = Path(str(directory or settings.get("download_dir") or DEFAULT_LIBRARY_DIRECTORY)).expanduser()
+        from library_metadata import organize_library_by_year
+        history = getattr(self.download_manager, "history", None)
+        if history is None:
+            config_path = getattr(self.config_store, "path", None)
+            history_path = (
+                Path(config_path).parent / "history.json"
+                if isinstance(config_path, (str, Path))
+                else None
+            )
+            history = LibraryHistory(history_path)
+        result = organize_library_by_year(
+            history,
+            root,
+            playlist_store=self.playlist_store,
+            dry_run=dry_run,
+        )
+        if not dry_run:
+            for playlist in load_watched_playlists(settings):
+                self._write_playlist_outputs(playlist, settings)
+        return result
+
+    def sync_rekordbox_playlist(self, playlist_id: str) -> Dict[str, Any]:
+        """Run rbsync now for one watched playlist using its cumulative manifest."""
+        settings = self.config_store.load()
+        playlist = next(
+            (item for item in load_watched_playlists(settings) if item["id"] == playlist_id),
+            None,
+        )
+        if playlist is None:
+            raise InputError("That watched playlist was not found.")
+        outputs = self._write_playlist_outputs(playlist, settings)
+        if not outputs.get("playlist_path"):
+            raise InputError(
+                "No saved tracks are recorded for this playlist yet. Run a check first."
+            )
+        result = self._sync_rekordbox(playlist, settings, outputs["playlist_path"])
+        return {**result, "playlist_path": outputs["playlist_path"]}
+
+    def _check_playlist(
+        self,
+        playlist: Dict[str, Any],
+        settings: Optional[Dict[str, str]] = None,
+        trigger: str = "manual",
+        now: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        settings = settings or self.config_store.load()
+        playlist_id = str(playlist["id"])
+        name = str(playlist.get("name") or playlist.get("folder") or playlist_id)
+        moment = now or datetime.now(timezone.utc)
+        previous = self.state.entry(playlist_id)
+        previous_seen = {str(key) for key in (previous.get("seen") or [])}
+        previous_snapshot = {str(key) for key in (previous.get("snapshot") or [])}
+        self.state.update(playlist_id, last_status="checking", last_error="", last_trigger=trigger)
+        try:
+            tracks = self._playlist_tracks(playlist, settings)
+        except Exception as error:
+            message = str(error)
+            self.state.update(
+                playlist_id,
+                last_status="failed",
+                last_error=message,
+                last_checked=_utc_now_iso(moment),
+                last_new=0,
+                last_added=0,
+                last_removed=0,
+                last_job_id="",
+                last_message=message,
+            )
+            return {
+                "id": playlist_id, "name": name, "status": "failed", "error": message,
+                "added": 0, "removed": 0, "downloaded": 0, "existing": 0, "failed": 0,
+                "job_id": "",
+            }
+
+        current_tracks: List[Track] = []
+        current_keys: List[str] = []
+        seen_current_keys: set = set()
+        for track in tracks:
+            key = watchlist_track_key(track)
+            if key in seen_current_keys:
+                continue
+            seen_current_keys.add(key)
+            current_tracks.append(track)
+            current_keys.append(key)
+        added_keys = [key for key in current_keys if key not in previous_snapshot]
+        removed_keys = sorted(previous_snapshot - set(current_keys))
+        pending = [
+            (track, key)
+            for track, key in zip(current_tracks, current_keys)
+            if key not in previous_seen or key not in previous_snapshot
+        ]
+        common = {
+            "snapshot": sorted(current_keys),
+            "last_trigger": trigger,
+            "last_added": len(added_keys),
+            "last_removed": len(removed_keys),
+        }
+        if not pending:
+            outputs = self._refresh_playlist_outputs(playlist, settings)
+            self.state.update(
+                playlist_id,
+                **common,
+                seen=sorted(previous_seen),
+                last_status="up_to_date",
+                last_error="",
+                last_checked=_utc_now_iso(moment),
+                last_new=0,
+                last_job_id="",
+                last_completed=0,
+                last_existing=0,
+                last_failed=0,
+                last_message="",
+            )
+            return {
+                "id": playlist_id, "name": name, "status": "up_to_date",
+                "added": len(added_keys), "removed": len(removed_keys),
+                "downloaded": 0, "existing": 0, "failed": 0, "job_id": "",
+                "playlist_path": outputs.get("playlist_path", ""),
+                "new_playlist_path": outputs.get("new_playlist_path", ""),
+                "rekordbox": outputs.get("rekordbox") or {},
+            }
+
+        if self._cancel_check.is_set():
+            self.state.update(
+                playlist_id,
+                **common,
+                seen=sorted(previous_seen),
+                last_status="cancelled",
+                last_error="",
+                last_checked=_utc_now_iso(moment),
+                last_new=len(pending),
+                last_job_id="",
+                last_completed=0,
+                last_existing=0,
+                last_failed=0,
+                last_message="Stopped before downloading.",
+            )
+            return {
+                "id": playlist_id, "name": name, "status": "cancelled",
+                "added": len(added_keys), "removed": len(removed_keys),
+                "downloaded": 0, "existing": 0, "failed": 0, "job_id": "",
+            }
+
+        payload = watchlist_download_payload(
+            playlist, settings, [track for track, _key in pending]
+        )
+        self.state.update(
+            playlist_id,
+            **common,
+            seen=sorted(previous_seen),
+            last_status="downloading",
+            last_error="",
+            last_new=len(pending),
+            last_message=f"Downloading {len(pending)} new track{'s' if len(pending) != 1 else ''}…",
+        )
+        job_id = ""
+        try:
+            job = self.download_manager.create(payload)
+            job_id = str(job.get("id") or "")
+            with self._lock:
+                self._current_job_id = job_id
+                self._current_playlist_id = playlist_id
+            finished = self._wait_for_job(job_id)
+        except Exception as error:
+            message = str(error)
+            self.state.update(
+                playlist_id,
+                last_status="failed",
+                last_error=message,
+                last_message=message,
+                last_checked=_utc_now_iso(),
+                last_job_id=job_id,
+                last_completed=0,
+                last_existing=0,
+                last_failed=len(pending),
+            )
+            return {
+                "id": playlist_id, "name": name, "status": "failed", "error": message,
+                "added": len(added_keys), "removed": len(removed_keys),
+                "downloaded": 0, "existing": 0, "failed": len(pending), "job_id": job_id,
+            }
+        finally:
+            with self._lock:
+                self._current_job_id = ""
+                self._current_playlist_id = ""
+
+        items = finished.get("items") or []
+        successful_keys: List[str] = []
+        successful_entries: List[Dict[str, Any]] = []
+        job_paths: List[str] = []
+        history_paths: Dict[str, str] = {}
+        history = getattr(self.download_manager, "history", None)
+        if history is not None:
+            try:
+                history_paths = {
+                    str(entry.get("id") or ""): str(entry.get("path") or "")
+                    for entry in history.entries()
+                }
+            except Exception:
+                history_paths = {}
+        root = self._library_root(settings)
+        for index, (track, key) in enumerate(pending):
+            item = items[index] if index < len(items) and isinstance(items[index], dict) else {}
+            status = str(item.get("status") or "")
+            if status in {"downloaded", "existing"}:
+                successful_keys.append(key)
+                path_value = str(item.get("path") or history_paths.get(str(item.get("media_id") or ""), "") or "")
+                if path_value:
+                    successful_entries.append({
+                        "key": key,
+                        "title": track.title,
+                        "artist": track.artist,
+                        "path": path_value,
+                        "year": self._manifest_year(path_value, track, root),
+                    })
+                    job_paths.append(path_value)
+        if successful_entries:
+            self.playlist_store.record(
+                playlist_id,
+                name,
+                root,
+                successful_entries,
+                run_id=job_id,
+            )
+        outputs = self._refresh_playlist_outputs(playlist, settings, job_paths)
+        seen_after = sorted(previous_seen | set(successful_keys))
+        failed = int(finished.get("failed", 0) or 0)
+        completed = int(finished.get("completed", 0) or 0)
+        existing = int(finished.get("existing", 0) or 0)
+        if self._cancel_check.is_set() and not successful_keys:
+            status = "cancelled"
+            last_error = ""
+        elif len(successful_keys) == len(pending):
+            status = "updated"
+            last_error = ""
+        elif successful_keys:
+            status = "partial"
+            last_error = (
+                "The check was stopped before all new tracks finished."
+                if self._cancel_check.is_set()
+                else str(finished.get("message") or "")
+            )
+        else:
+            status = "failed"
+            last_error = str(
+                finished.get("message") or "The download did not add any new tracks."
+            )
+        last_message = (
+            f"Added {len(successful_keys)} of {len(pending)} "
+            f"new track{'s' if len(pending) != 1 else ''}."
+        )
+        self.state.update(
+            playlist_id,
+            seen=seen_after,
+            last_status=status,
+            last_error=last_error,
+            last_message=last_message,
+            last_checked=_utc_now_iso(),
+            last_new=len(pending),
+            last_job_id=job_id,
+            last_batch_id=job_id if successful_entries else str(previous.get("last_batch_id") or ""),
+            last_completed=completed,
+            last_existing=existing,
+            last_failed=failed,
+        )
+        return {
+            "id": playlist_id, "name": name, "status": status, "error": last_error,
+            "added": len(added_keys), "removed": len(removed_keys),
+            "downloaded": completed, "existing": existing, "failed": failed,
+            "job_id": job_id,
+            "playlist_path": outputs.get("playlist_path", ""),
+            "new_playlist_path": outputs.get("new_playlist_path", ""),
+            "rekordbox": outputs.get("rekordbox") or {},
+        }
+
+    def _wait_for_job(self, job_id: str) -> Dict[str, Any]:
+        while True:
+            snapshot = self.download_manager.snapshot(job_id)
+            if snapshot.get("state") in {"complete", "failed", "stopped"}:
+                return snapshot
+            if self._cancel_check.is_set():
+                try:
+                    self.download_manager.stop(job_id)
+                except InputError:
+                    pass
+            time.sleep(0.05)
 
 
 def get_update_status(

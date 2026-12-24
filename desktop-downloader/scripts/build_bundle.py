@@ -17,6 +17,7 @@ PyInstaller.__main__.run(
         "--noconfirm",
         "--clean",
         "--windowed",
+        "--collect-all=curl_cffi",
         "--name",
         "MusicLibraryDownloader",
         f"--specpath={ROOT / 'build'}",

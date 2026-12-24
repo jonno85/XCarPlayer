@@ -1,8 +1,12 @@
+import json
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
-from datetime import datetime
+from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from music_downloader_core import (
@@ -11,6 +15,8 @@ from music_downloader_core import (
     InputError,
     LibraryHistory,
     Track,
+    WatchlistState,
+    WatchlistTasks,
     _beatport_tracks_from_data,
     _spotify_tracks_from_embed_data,
     _tracks_from_bandcamp_html,
@@ -464,7 +470,7 @@ class MusicDownloaderCoreTests(unittest.TestCase):
             job = self._wait_for_job(manager, job["id"])
             self.assertEqual(job["state"], "complete")
             save_directory = Path(job["output_dir"])
-            self.assertRegex(save_directory.resolve().relative_to(music.resolve()).as_posix(), r"^\d{4}/\d{2}$")
+            self.assertRegex(save_directory.resolve().relative_to(music.resolve()).as_posix(), r"^_inbox/\d{4}/\d{2}$")
             self.assertTrue((save_directory / "Artist - Song.mp3").is_file())
             playlist = save_directory / "March Crate.m3u8"
             self.assertTrue(playlist.is_file())
@@ -527,7 +533,7 @@ class MusicDownloaderCoreTests(unittest.TestCase):
                 "playlist_name": "March Crate",
             })
             job = self._wait_for_job(manager, job["id"])
-            expected = music / "2025" / "03"
+            expected = music / "_inbox" / "2025" / "03"
             self.assertEqual(Path(job["output_dir"]).resolve(), expected.resolve())
             self.assertTrue((expected / "Artist - Song.mp3").is_file())
             self.assertTrue((expected / "March Crate.m3u8").is_file())
@@ -560,11 +566,11 @@ class MusicDownloaderCoreTests(unittest.TestCase):
                 "playlist_name": "Mixed",
             })
             job = self._wait_for_job(manager, job["id"])
-            self.assertTrue((music / "2025" / "03" / "A - One.mp3").is_file())
-            self.assertTrue((music / "2026" / "05" / "B - Two.mp3").is_file())
+            self.assertTrue((music / "_inbox" / "2025" / "03" / "A - One.mp3").is_file())
+            self.assertTrue((music / "_inbox" / "2026" / "05" / "B - Two.mp3").is_file())
             today = datetime.now()
             playlist_dir = Path(job["output_dir"])
-            self.assertEqual(playlist_dir, music / f"{today:%Y}" / f"{today:%m}")
+            self.assertEqual(playlist_dir.resolve(), (music / "_inbox" / f"{today:%Y}" / f"{today:%m}").resolve())
             contents = (playlist_dir / "Mixed.m3u8").read_text(encoding="utf-8-sig")
             self.assertIn("2025/03/A - One.mp3", contents)
             self.assertIn("2026/05/B - Two.mp3", contents)
@@ -940,6 +946,361 @@ class MusicDownloaderCoreTests(unittest.TestCase):
             ),
             "Happy Clappers - I Believe",
         )
+
+    def test_official_video_results_are_skipped_from_search_and_download(self) -> None:
+        track = Track(title="Song", artist="Artist", duration_ms=200000)
+        chosen = choose_youtube_result(track, [
+            {
+                "title": "Artist - Song (Official Video)",
+                "duration": 200,
+                "webpage_url": "https://www.youtube.com/watch?v=official-video",
+            },
+            {
+                "title": "Artist - Song (Official Music Video)",
+                "duration": 200,
+                "webpage_url": "https://www.youtube.com/watch?v=official-music-video",
+            },
+            {
+                "title": "Artist - Song (Official Audio)",
+                "duration": 200,
+                "webpage_url": "https://www.youtube.com/watch?v=official-audio",
+            },
+        ])
+        self.assertEqual(chosen["webpage_url"], "https://www.youtube.com/watch?v=official-audio")
+        self.assertIsNone(choose_youtube_result(track, [
+            {
+                "title": "Artist - Song (Official Video)",
+                "duration": 200,
+                "webpage_url": "https://www.youtube.com/watch?v=official-video",
+            },
+        ]))
+        hits = youtube_search_hits([
+            {
+                "title": "Artist - Song (Official Video)",
+                "webpage_url": "https://www.youtube.com/watch?v=official-video",
+            },
+            {
+                "title": "Artist - Song (Official Visualizer)",
+                "webpage_url": "https://www.youtube.com/watch?v=official-visualizer",
+            },
+            {
+                "title": "Artist - Song (Official Audio)",
+                "webpage_url": "https://www.youtube.com/watch?v=official-audio",
+            },
+        ])
+        self.assertEqual(
+            [hit["title"] for hit in hits],
+            ["Artist - Song (Official Audio)"],
+        )
+
+    def test_youtube_playlist_filter_skips_official_videos(self) -> None:
+        class FakeYoutubeDL:
+            def __init__(self, options):
+                self.options = options
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def extract_info(self, _url, download=False):
+                return {
+                    "entries": [
+                        {"title": "Artist - Song (Official Video)", "url": "official"},
+                        {"title": "Artist - Song (Official Visualizer)", "url": "visualizer"},
+                        {"title": "Artist - Song (Extended Mix)", "url": "extended"},
+                    ]
+                }
+
+        fake_yt_dlp = types.SimpleNamespace(YoutubeDL=FakeYoutubeDL)
+        manager = object.__new__(DownloadManager)
+        with patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp}):
+            tracks = manager._youtube_playlist_tracks(
+                "https://www.youtube.com/playlist?list=PL123", ""
+            )
+        self.assertEqual([track.title for track in tracks], ["Artist - Song (Extended Mix)"])
+
+    def test_config_round_trips_watched_playlists_and_rejects_bad_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            store = ConfigStore(root / "settings.json")
+            saved = store.save({
+                "download_dir": str(root / "Music"),
+                "github_repository": "example/project",
+                "watched_playlists": json.dumps([
+                    {
+                        "name": "Chill Mix",
+                        "url": "https://open.spotify.com/playlist/3BIeoPTMw0FkSezCDxGNIj",
+                        "folder": "Chill Mix",
+                        "enabled": False,
+                    },
+                    {
+                        "name": "Video Mix",
+                        "url": "https://www.youtube.com/playlist?list=PL123",
+                    },
+                ]),
+                "watchlist_interval_minutes": "30",
+                "watchlist_rights_confirmed": "true",
+            })
+            loaded = store.load()
+            entries = json.loads(loaded["watched_playlists"])
+            self.assertEqual(
+                [(entry["source"], entry["folder"], entry["enabled"]) for entry in entries],
+                [("spotify", "Chill Mix", False), ("youtube", "Video Mix", True)],
+            )
+            self.assertTrue(all(entry["id"] for entry in entries))
+            self.assertEqual((loaded["watchlist_interval_minutes"], loaded["watchlist_rights_confirmed"]), ("30", "true"))
+            self.assertEqual(saved, loaded)
+
+            base = {
+                "download_dir": str(root / "Music"),
+                "github_repository": "example/project",
+            }
+            with self.assertRaisesRegex(InputError, "Spotify playlist"):
+                store.save({
+                    **base,
+                    "watched_playlists": json.dumps([{"url": "https://open.spotify.com/track/abc123"}]),
+                })
+            with self.assertRaisesRegex(InputError, "different subfolder"):
+                store.save({
+                    **base,
+                    "watched_playlists": json.dumps([
+                        {"url": "https://www.youtube.com/playlist?list=PL1", "folder": "Mix"},
+                        {"url": "https://www.youtube.com/playlist?list=PL2", "folder": "mix"},
+                    ]),
+                })
+            (root / "broken.json").write_text(
+                json.dumps({**base, "watched_playlists": "not-json"}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                ConfigStore(root / "broken.json").load()["watched_playlists"], "[]"
+            )
+
+    def test_watchlist_check_downloads_new_tracks_into_playlist_subfolder(self) -> None:
+        class FakeManager:
+            def __init__(self) -> None:
+                self.tracks: list = []
+                self.created: list = []
+                self.responses: list = []
+                self.jobs: dict = {}
+
+            def _tracks_for_payload(self, payload, allow_prepared=True):
+                return list(self.tracks)
+
+            def create(self, payload):
+                job_id = f"job-{len(self.jobs) + 1}"
+                prepared = payload["prepared_tracks"]
+                statuses = (
+                    self.responses.pop(0)
+                    if self.responses
+                    else ["downloaded"] * len(prepared)
+                )
+                items = []
+                completed = existing = failed = 0
+                for item, status in zip(prepared, statuses):
+                    if status == "downloaded":
+                        completed += 1
+                    elif status == "existing":
+                        existing += 1
+                    else:
+                        failed += 1
+                    items.append({"label": item["title"], "status": status})
+                job = {
+                    "id": job_id,
+                    "state": "complete" if completed or existing else "failed",
+                    "completed": completed,
+                    "existing": existing,
+                    "failed": failed,
+                    "items": items,
+                    "message": "Finished.",
+                }
+                self.jobs[job_id] = job
+                self.created.append(payload)
+                return dict(job)
+
+            def snapshot(self, job_id):
+                return dict(self.jobs[job_id])
+
+            def stop(self, job_id):
+                raise InputError("not running")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            store = ConfigStore(root / "settings.json")
+            library = root / "Music"
+            store.save({
+                "download_dir": str(library),
+                "github_repository": "example/project",
+                "audio_format": "flac",
+            })
+            manager = FakeManager()
+            state = WatchlistState(root / "watchlist_state.json")
+            tasks = WatchlistTasks(store, manager, state)
+            tasks.save_configuration([{
+                "id": "road",
+                "name": "Road Trip",
+                "url": "https://www.youtube.com/playlist?list=PL123",
+                "folder": "Road Trip",
+            }], rights_confirmed=False)
+            with self.assertRaisesRegex(InputError, "rights or permission"):
+                tasks.check_now()
+            tasks.save_configuration([{
+                "id": "road",
+                "name": "Road Trip",
+                "url": "https://www.youtube.com/playlist?list=PL123",
+                "folder": "Road Trip",
+            }], interval_minutes=15, rights_confirmed=True)
+
+            first = Track(title="One", artist="Artist", direct_url="https://www.youtube.com/watch?v=one")
+            second = Track(title="Two", artist="Artist", direct_url="https://www.youtube.com/watch?v=two")
+            manager.tracks = [first, second]
+            result = tasks.check_now()[0]
+            self.assertEqual(
+                (result["status"], result["added"], result["downloaded"]),
+                ("updated", 2, 2),
+            )
+            payload = manager.created[0]
+            self.assertEqual(Path(payload["output_dir"]), library)
+            self.assertEqual(payload["inbox_folder"], "Road Trip")
+            self.assertEqual(payload["audio_format"], "flac")
+            self.assertEqual(
+                [item["title"] for item in payload["prepared_tracks"]],
+                ["One", "Two"],
+            )
+            entry = state.entry("road")
+            self.assertEqual(entry["last_status"], "updated")
+            self.assertEqual(entry["last_new"], 2)
+            self.assertEqual(len(entry["seen"]), 2)
+            self.assertEqual(len(entry["snapshot"]), 2)
+
+            unchanged = tasks.check_now()[0]
+            self.assertEqual((unchanged["status"], unchanged["added"]), ("up_to_date", 0))
+            self.assertEqual(len(manager.created), 1)
+
+            third = Track(title="Three", artist="Artist", direct_url="https://www.youtube.com/watch?v=three")
+            manager.tracks.append(third)
+            updated = tasks.check_now()[0]
+            self.assertEqual((updated["status"], updated["added"], updated["downloaded"]), ("updated", 1, 1))
+            self.assertEqual(len(manager.created), 2)
+            self.assertEqual(
+                [item["title"] for item in manager.created[1]["prepared_tracks"]],
+                ["Three"],
+            )
+
+            manager.tracks = [first]
+            removed = tasks.check_now()[0]
+            self.assertEqual((removed["status"], removed["added"], removed["removed"]), ("up_to_date", 0, 2))
+
+            # A track added back to the playlist is checked again (and duplicate
+            # detection in DownloadManager decides whether audio is reused).
+            manager.tracks = [first, second]
+            readded = tasks.check_now()[0]
+            self.assertEqual((readded["status"], readded["added"], readded["downloaded"]), ("updated", 1, 1))
+            self.assertEqual(
+                [item["title"] for item in manager.created[-1]["prepared_tracks"]],
+                ["Two"],
+            )
+
+            # Failed tracks stay pending and are retried on the next check.
+            fourth = Track(title="Four", artist="Artist", direct_url="https://www.youtube.com/watch?v=four")
+            fifth = Track(title="Five", artist="Artist", direct_url="https://www.youtube.com/watch?v=five")
+            manager.tracks = [first, second, fourth, fifth]
+            manager.responses = [["failed", "downloaded"]]
+            partial = tasks.check_now()[0]
+            self.assertEqual((partial["status"], partial["added"], partial["failed"]), ("partial", 2, 1))
+            retry = tasks.check_now()[0]
+            self.assertEqual((retry["status"], retry["added"], retry["downloaded"]), ("updated", 0, 1))
+            self.assertEqual(
+                [item["title"] for item in manager.created[-1]["prepared_tracks"]],
+                ["Four"],
+            )
+
+            # State survives a new task instance using the same state file.
+            reloaded = tasks.__class__(store, manager, WatchlistState(root / "watchlist_state.json"))
+            self.assertEqual(reloaded.snapshot()["playlists"][0]["state"]["last_status"], "updated")
+
+    def test_watchlist_interval_controls_due_and_scheduled_checks(self) -> None:
+        class FakeManager:
+            def __init__(self) -> None:
+                self.tracks = [Track(title="One", artist="Artist", direct_url="https://www.youtube.com/watch?v=one")]
+                self.created = []
+                self.jobs = {}
+
+            def _tracks_for_payload(self, payload, allow_prepared=True):
+                return list(self.tracks)
+
+            def create(self, payload):
+                job_id = f"job-{len(self.jobs) + 1}"
+                job = {
+                    "id": job_id,
+                    "state": "complete",
+                    "completed": len(payload["prepared_tracks"]),
+                    "existing": 0,
+                    "failed": 0,
+                    "items": [
+                        {"label": item["title"], "status": "downloaded"}
+                        for item in payload["prepared_tracks"]
+                    ],
+                    "message": "Finished.",
+                }
+                self.jobs[job_id] = job
+                self.created.append(payload)
+                return dict(job)
+
+            def snapshot(self, job_id):
+                return dict(self.jobs[job_id])
+
+            def stop(self, job_id):
+                raise InputError("not running")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            store = ConfigStore(root / "settings.json")
+            store.save({"download_dir": str(root / "Music"), "github_repository": "example/project"})
+            manager = FakeManager()
+            tasks = WatchlistTasks(
+                store,
+                manager,
+                WatchlistState(root / "watchlist_state.json"),
+                tick_seconds=0.02,
+            )
+            playlist = [{
+                "id": "mix",
+                "name": "Mix",
+                "url": "https://www.youtube.com/playlist?list=PL123",
+                "folder": "Mix",
+            }]
+            tasks.save_configuration(playlist, interval_minutes=10, rights_confirmed=True)
+            moment = datetime.now(timezone.utc)
+            tasks.check_now()
+            tasks.state.update("mix", last_checked=moment.isoformat())
+            self.assertEqual(tasks.due_playlists(moment), [])
+            self.assertEqual(tasks.due_playlists(moment + timedelta(minutes=9)), [])
+            self.assertEqual(
+                [item["id"] for item in tasks.due_playlists(moment + timedelta(minutes=10))],
+                ["mix"],
+            )
+
+            # Force the playlist due and let the in-app scheduler run it.
+            tasks.state.update("mix", last_checked="2000-01-01T00:00:00+00:00")
+            manager.tracks.append(Track(
+                title="Two", artist="Artist", direct_url="https://www.youtube.com/watch?v=two"
+            ))
+            tasks.start_scheduler()
+            try:
+                deadline = time.time() + 3
+                while len(manager.created) < 2 and time.time() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(len(manager.created), 2)
+                deadline = time.time() + 2
+                while tasks.snapshot()["checking"] and time.time() < deadline:
+                    time.sleep(0.02)
+            finally:
+                tasks.stop_scheduler()
+            self.assertEqual(tasks.state.entry("mix")["last_status"], "updated")
+            self.assertEqual(tasks.state.entry("mix")["last_new"], 1)
 
 
 if __name__ == "__main__":

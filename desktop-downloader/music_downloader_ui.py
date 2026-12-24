@@ -7,6 +7,7 @@ downloader, its configuration, or Spotify credentials to the local network.
 
 from __future__ import annotations
 
+from array import array
 import json
 import mimetypes
 import os
@@ -18,7 +19,7 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Type
+from typing import Any, Dict, Optional, Type
 from urllib.parse import parse_qs, urlparse
 
 from music_downloader_core import (
@@ -27,6 +28,9 @@ from music_downloader_core import (
     DownloadManager,
     InputError,
     LibraryHistory,
+    WatchlistState,
+    WatchlistTasks,
+    ffmpeg_path,
     get_update_status,
     install_update,
 )
@@ -51,14 +55,76 @@ PROJECT_ROOT = (
 )
 WEB_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT)) / "web"
 MAX_REQUEST_BYTES = 1_500_000
+WAVEFORM_POINTS = 180
+
+
+def audio_waveform(path: Path) -> list[float]:
+    """Decode a track once and return normalized amplitude peaks for the player."""
+    try:
+        result = subprocess.run(
+            [
+                ffmpeg_path(), "-nostdin", "-v", "error", "-i", str(path),
+                "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "8000",
+                "-acodec", "pcm_s16le", "-f", "s16le", "pipe:1",
+            ],
+            capture_output=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise InputError("Could not analyze this audio file's waveform.") from error
+    if result.returncode or not result.stdout:
+        raise InputError("Could not analyze this audio file's waveform.")
+    samples = array("h")
+    samples.frombytes(result.stdout[:len(result.stdout) - (len(result.stdout) % 2)])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    if not samples:
+        raise InputError("Could not analyze this audio file's waveform.")
+    peaks = []
+    for index in range(WAVEFORM_POINTS):
+        start = index * len(samples) // WAVEFORM_POINTS
+        end = max(start + 1, (index + 1) * len(samples) // WAVEFORM_POINTS)
+        bucket = samples[start:min(end, len(samples))]
+        peaks.append(max(abs(min(bucket)), abs(max(bucket))) if bucket else 0)
+    loudest = max(peaks) or 1
+    return [round(peak / loudest, 4) for peak in peaks]
 
 
 def request_handler(
     config_store: ConfigStore,
     download_manager: DownloadManager,
     history: LibraryHistory,
+    watchlist_tasks: Optional[WatchlistTasks] = None,
 ) -> Type[BaseHTTPRequestHandler]:
     """Create a request handler with this process's state attached."""
+
+    from library_metadata import MetadataTasks
+    metadata_tasks = MetadataTasks(history)
+    if watchlist_tasks is None:
+        state_path = None
+        config_path = getattr(config_store, "path", None)
+        if isinstance(config_path, (str, Path)):
+            state_path = Path(config_path).parent / "watchlist_state.json"
+        watchlist_tasks = WatchlistTasks(
+            config_store,
+            download_manager,
+            WatchlistState(state_path),
+        )
+    waveform_cache: Dict[tuple, list[float]] = {}
+    waveform_cache_lock = threading.Lock()
+
+    def cached_waveform(path: Path) -> list[float]:
+        stat = path.stat()
+        key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+        with waveform_cache_lock:
+            if key in waveform_cache:
+                return waveform_cache[key]
+        peaks = audio_waveform(path)
+        with waveform_cache_lock:
+            if len(waveform_cache) >= 12:
+                waveform_cache.pop(next(iter(waveform_cache)))
+            waveform_cache[key] = peaks
+        return peaks
 
     class MusicLibraryRequestHandler(BaseHTTPRequestHandler):
         server_version = "MusicLibraryDownloader/1.0"
@@ -81,6 +147,8 @@ def request_handler(
                     self._send_json({"job": download_manager.snapshot(job_id)})
                 except InputError as error:
                     self._send_json({"error": str(error)}, HTTPStatus.NOT_FOUND)
+            elif request.path == "/api/library/task":
+                self._send_json({"task": metadata_tasks.snapshot()})
             elif request.path == "/api/history":
                 self._send_json({"entries": history.entries()})
             elif request.path == "/api/media":
@@ -89,10 +157,25 @@ def request_handler(
                     self._serve_media(history.resolve_media(media_id))
                 except InputError as error:
                     self._send_json({"error": str(error)}, HTTPStatus.NOT_FOUND)
+            elif request.path == "/api/waveform":
+                media_id = parse_qs(request.query).get("id", [""])[0]
+                try:
+                    media_path = history.resolve_media(media_id)
+                except InputError as error:
+                    self._send_json({"error": str(error)}, HTTPStatus.NOT_FOUND)
+                    return
+                try:
+                    peaks = cached_waveform(media_path)
+                except (InputError, OSError) as error:
+                    self._send_json({"error": str(error)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+                    return
+                self._send_json({"waveform": {"peaks": peaks}})
             elif request.path == "/api/update-status":
                 self._send_json(
                     get_update_status(PROJECT_ROOT, config_store.load()["github_repository"])
                 )
+            elif request.path == "/api/watchlists":
+                self._send_json({"watchlists": watchlist_tasks.snapshot()})
             else:
                 self._send_json({"error": "Not found."}, HTTPStatus.NOT_FOUND)
 
@@ -103,8 +186,70 @@ def request_handler(
                     self._send_json({"settings": config_store.save(payload)})
                 elif self.path == "/api/preview":
                     self._send_json({"preview": download_manager.preview(payload)})
+                elif self.path == "/api/history/relink":
+                    from library_metadata import relink_entry
+                    relink_entry(history, str(payload.get("id", "")), str(payload.get("path", "")))
+                    self._send_json({"entries": history.entries()})
+                elif self.path == "/api/history/archive":
+                    history.set_archived(payload.get("ids"), payload.get("archived"))
+                    self._send_json({"entries": history.entries()})
+                elif self.path == "/api/library/start":
+                    self._send_json({"task": metadata_tasks.start(
+                        str(payload.get("directory", "")), bool(payload.get("repair")), payload.get("ids"), str(payload.get("lastfm_api_key", "")))})
+                elif self.path == "/api/library/cancel":
+                    self._send_json({"task": metadata_tasks.stop()})
+                elif self.path == "/api/library/apply":
+                    if not isinstance(payload.get("selections"), list):
+                        raise InputError("Choose metadata proposals to apply.")
+                    saved = metadata_tasks.apply(str(payload.get("id", "")), payload["selections"])
+                    self._send_json({"saved": saved, "task": metadata_tasks.snapshot()})
+                elif self.path == "/api/tags/read":
+                    from library_metadata import refresh_entry
+                    self._send_json({"tags": refresh_entry(history, str(payload.get("id", "")))})
+                elif self.path == "/api/tags/save":
+                    if not isinstance(payload.get("tags"), dict):
+                        raise InputError("Supply tag fields to save.")
+                    from library_metadata import write_tags
+                    self._send_json({"tags": write_tags(history, str(payload.get("id", "")), payload["tags"])})
+                elif self.path == "/api/playlist/export":
+                    self._send_json({"paths": history.export_playlist(str(payload.get("id", "")), str(payload.get("name", "")))})
                 elif self.path == "/api/search":
                     self._send_json({"search": download_manager.search(payload)})
+                elif self.path == "/api/watchlists/save":
+                    playlists = payload.get("playlists", payload.get("watched_playlists"))
+                    if isinstance(playlists, str):
+                        playlists = json.loads(playlists or "[]")
+                    watchlist_tasks.save_configuration(
+                        playlists,
+                        interval_minutes=payload.get("interval_minutes"),
+                        rights_confirmed=payload.get("rights_confirmed"),
+                    )
+                    self._send_json({"watchlists": watchlist_tasks.snapshot()})
+                elif self.path == "/api/watchlists/check":
+                    self._send_json({
+                        "watchlists": watchlist_tasks.start_check(
+                            str(payload.get("id", "") or "")
+                        )
+                    })
+                elif self.path == "/api/watchlists/stop":
+                    self._send_json({"watchlists": watchlist_tasks.stop()})
+                elif self.path == "/api/watchlists/organize-by-year":
+                    result = watchlist_tasks.organize_playlist(
+                        str(payload.get("id", "") or ""),
+                        bool(payload.get("dry_run")),
+                    )
+                    self._send_json({
+                        "result": result,
+                        "watchlists": watchlist_tasks.snapshot(),
+                    })
+                elif self.path == "/api/watchlists/rekordbox-sync":
+                    result = watchlist_tasks.sync_rekordbox_playlist(
+                        str(payload.get("id", "") or "")
+                    )
+                    self._send_json({
+                        "result": result,
+                        "watchlists": watchlist_tasks.snapshot(),
+                    })
                 elif self.path == "/api/download":
                     self._send_json({"job": download_manager.create(payload)}, HTTPStatus.ACCEPTED)
                 elif self.path == "/api/job/pause":
@@ -121,6 +266,15 @@ def request_handler(
                 elif self.path == "/api/scan-library":
                     directory = Path(str(payload.get("directory", "")))
                     self._send_json({"library": history.scan(directory)})
+                elif self.path == "/api/library/organize-by-year":
+                    result = watchlist_tasks.organize_library(
+                        str(payload.get("directory", "") or ""),
+                        bool(payload.get("dry_run")),
+                    )
+                    self._send_json({
+                        "result": result,
+                        "watchlists": watchlist_tasks.snapshot(),
+                    })
                 elif self.path == "/api/install-update":
                     self._send_json(
                         install_update(PROJECT_ROOT, config_store.load()["github_repository"])
@@ -165,15 +319,32 @@ def request_handler(
             self.wfile.write(page)
 
         def _serve_media(self, path: Path) -> None:
+            try:
+                self._stream_media(path)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Seeking, stopping or switching songs can abort an in-flight stream.
+                self.close_connection = True
+
+        def _stream_media(self, path: Path) -> None:
             file_size = path.stat().st_size
             start, end = 0, file_size - 1
             range_header = self.headers.get("Range", "")
-            if range_header.startswith("bytes="):
+            if range_header:
                 try:
+                    if not range_header.startswith("bytes=") or "," in range_header or file_size == 0:
+                        raise ValueError("Only one byte range is supported.")
                     start_text, end_text = range_header[6:].split("-", 1)
-                    start = int(start_text) if start_text else 0
-                    end = int(end_text) if end_text else file_size - 1
-                    end = min(end, file_size - 1)
+                    if start_text:
+                        if not start_text.isdecimal() or (end_text and not end_text.isdecimal()):
+                            raise ValueError("Invalid byte range.")
+                        start = int(start_text)
+                        end = min(int(end_text), file_size - 1) if end_text else file_size - 1
+                    else:
+                        if not end_text.isdecimal() or int(end_text) <= 0:
+                            raise ValueError("Invalid suffix range.")
+                        start = max(0, file_size - int(end_text))
+                    if start >= file_size or start > end:
+                        raise ValueError("Unsatisfiable byte range.")
                 except (ValueError, IndexError):
                     self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                     return
@@ -257,9 +428,15 @@ def main() -> int:
     config_store = ConfigStore()
     history = LibraryHistory()
     download_manager = DownloadManager(history)
+    watchlist_tasks = WatchlistTasks(
+        config_store,
+        download_manager,
+        WatchlistState(config_store.path.parent / "watchlist_state.json"),
+    )
+    watchlist_tasks.start_scheduler()
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0),
-        request_handler(config_store, download_manager, history),
+        request_handler(config_store, download_manager, history, watchlist_tasks),
     )
     server.daemon_threads = True
     address = f"http://127.0.0.1:{server.server_port}"
@@ -272,6 +449,8 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\nStopping Music Library Downloader.")
     finally:
+        watchlist_tasks.stop_scheduler()
+        watchlist_tasks.stop()
         server.server_close()
     return 0
 

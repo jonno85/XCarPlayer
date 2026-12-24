@@ -31,10 +31,10 @@
       }
       button, input, select, textarea { font: inherit; }
       button { cursor: pointer; }
-      .page { width: min(100% - 32px, 1020px); margin: 0 auto; padding: 42px 0 64px; }
+      .page { width: min(100% - 32px, 1120px); margin: 0 auto; padding: 28px 0 48px; }
       header {
         display: flex; justify-content: space-between; align-items: center; gap: 16px;
-        margin-bottom: 38px;
+        margin-bottom: 24px;
       }
       .header-actions { display: flex; align-items: center; gap: 8px; }
       .language-select { width: auto; padding: 8px 30px 8px 10px; border-radius: 10px; }
@@ -46,15 +46,17 @@
       .quiet-button, .source-card, .secondary, .link-button {
         border: 1px solid var(--line); color: var(--ink); background: var(--card); border-radius: 11px;
       }
-      .quiet-button, .secondary { padding: 9px 13px; font-weight: 650; }
+      .quiet-button, .secondary { padding: 7px 10px; font-size: .88rem; font-weight: 650; }
       .quiet-button:hover, .secondary:hover { border-color: #afa1ef; background: #fbfaff; }
-      .hero { max-width: 730px; margin-bottom: 32px; }
+      .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 6px !important; }
+      .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .hero { max-width: 730px; margin-bottom: 20px; }
       .eyebrow { color: var(--violet); font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
-      h1 { margin: 8px 0 12px; font-size: clamp(2.15rem, 6vw, 3.75rem); line-height: 1.04; letter-spacing: -0.055em; }
-      .lede { max-width: 650px; margin: 0; color: var(--muted); font-size: 1.1rem; }
-      .download-layout { display: grid; grid-template-columns: 1fr 300px; align-items: start; gap: 22px; }
-      .panel { background: var(--card); border: 1px solid #e8edf1; border-radius: 20px; box-shadow: var(--shadow); }
-      .main-panel { padding: clamp(22px, 4vw, 36px); }
+      h1 { margin: 8px 0 10px; font-size: clamp(1.65rem, 4vw, 2.55rem); line-height: 1.04; letter-spacing: -0.055em; }
+      .lede { max-width: 650px; margin: 0; color: var(--muted); font-size: .95rem; }
+      .download-layout { display: grid; grid-template-columns: 1fr; align-items: start; gap: 18px; }
+      .panel { background: var(--card); border: 1px solid #e8edf1; border-radius: 16px; box-shadow: var(--shadow); }
+      .main-panel { padding: clamp(18px, 3vw, 26px); }
       h2 { margin: 0; font-size: 1.35rem; letter-spacing: -.035em; }
       .step { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--violet); font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
       .step span { display: grid; place-items: center; width: 22px; height: 22px; color: white; background: var(--violet); border-radius: 50%; font-size: .75rem; letter-spacing: normal; }
@@ -69,10 +71,10 @@
       .beatport { color: #9b671b; background: #fff0dc; } .bandcamp { color: #1a8fad; background: #e5f6fb; }
       .text { color: #5263c9; background: #eaf0ff; }
       .search { color: #2f6f9f; background: #e7f3fb; }
-      .field { margin-top: 18px; }
+      .field { margin-top: 12px; }
       label { display: block; margin-bottom: 7px; font-size: .9rem; font-weight: 750; }
-      .helper { margin: 6px 0 0; color: var(--muted); font-size: .8rem; }
-      input[type="text"], input[type="password"], select, textarea {
+      .helper { margin: 6px 0 0; color: var(--muted); font-size: .75rem; }
+      input[type="text"], input[type="password"], input[type="number"], select, textarea {
         width: 100%; border: 1px solid #cbd7df; border-radius: 10px; padding: 12px 13px; color: var(--ink); background: #fff;
         outline: none; transition: border-color .14s ease, box-shadow .14s ease;
       }
@@ -92,14 +94,22 @@
       .folder-row input { min-width: 0; }
       .folder-row input[readonly] { color: #425466; background: #f5f7f9; cursor: default; }
       .advanced-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      .library-panel { margin-top: 22px; padding: 24px; }
+      .library-panel { margin-top: 16px; padding: 18px; }
       .library-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
+      .history-tools, .history-pagination { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0; }
+      input[type="search"] { width: 100%; border: 1px solid #cbd7df; border-radius: 10px; padding: 12px 13px; color: var(--ink); background: white; font: inherit; }
+      .history-tools label { display: grid; gap: 5px; flex: 1 1 180px; }
+      .history-pagination { align-items: center; justify-content: space-between; }
+      .history-item summary { cursor: pointer; font-weight: 650; padding: 8px 0; }
       .history-list { display: grid; gap: 8px; }
       .history-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px; }
-      .history-item.is-missing { opacity: .58; }
-      .history-title { overflow: hidden; font-size: .88rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-      .history-meta { color: var(--muted); font-size: .75rem; }
-      .play-button { width: 36px; height: 36px; border: 0; border-radius: 50%; color: white; background: var(--violet); font-weight: 800; }
+      .history-item.is-missing { border-color: #e2bb71; background: #fffcf5; }
+      .history-title { overflow: hidden; font-size: .84rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+      .tag-editor { display: grid; gap: 10px; margin-top: 12px; }
+      .tag-editor label { display: grid; gap: 4px; }
+      .history-item details { margin-top: 12px; }
+      .history-meta { color: var(--muted); font-size: .72rem; }
+      .play-button { width: 30px; height: 30px; border: 0; border-radius: 50%; color: white; background: var(--violet); font-size: .75rem; font-weight: 800; }
       .library-summary { margin: 0 0 12px; color: var(--muted); font-size: .87rem; }
       audio { width: 100%; height: 42px; margin: 12px 0; }
       .preview-panel { margin-top: 22px; padding: 18px; border: 1px solid #dcd5fa; border-radius: 14px; background: #fbfaff; }
@@ -116,7 +126,7 @@
       .search-hit.is-selected { border-color: var(--violet); background: #f4f0ff; box-shadow: 0 0 0 3px #6348e61a; }
       .search-hit strong { grid-column: 1 / -1; font-size: .88rem; }
       .search-hit small { color: var(--muted); font-size: .75rem; }
-      .existing-chip { padding: 4px 7px; border-radius: 20px; color: #276b57; background: #dcf5eb; font-size: .7rem; font-weight: 800; white-space: nowrap; }
+      .existing-chip { padding: 3px 6px; border-radius: 20px; color: #276b57; background: #dcf5eb; font-size: .65rem; font-weight: 800; white-space: nowrap; }
       .dj-hint { grid-column: 2 / -1; color: #5b5478; font-size: .72rem; line-height: 1.35; }
       .spotify-import { margin-top: 14px; padding: 13px; border-radius: 10px; background: #f1faf6; }
       .check { display: flex; align-items: flex-start; gap: 9px; margin-top: 24px; color: #445466; font-size: .85rem; }
@@ -168,8 +178,170 @@
         .preview-row { grid-template-columns: 23px 1fr; } .preview-row input, .preview-row .existing-chip, .preview-row .dj-hint { grid-column: 2; }
         .main-panel { padding: 22px; } .brand { font-size: .93rem; } .quiet-button { padding: 8px 10px; font-size: .8rem; }
       }
+
+      body { padding-bottom: 245px; }
+      .library-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+      .history-tools { display: grid; grid-template-columns: minmax(160px,1fr) 180px auto; align-items: end; }
+      .song-columns, .history-item { display: grid; grid-template-columns: 36px minmax(140px,2fr) minmax(90px,1fr) 65px 105px 100px 85px; gap: 12px; align-items: center; }
+      .song-columns { padding: 8px 14px; color: var(--muted); font-size: .74rem; font-weight: 650; }
+      .history-item { padding: 14px; position: relative; }
+      .song-copy { min-width: 0; }
+      .history-info-control { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+      .history-info-control summary { cursor: pointer; font-size: .82rem; font-weight: 650; }
+      #history-info-options { display: flex; flex-wrap: wrap; gap: 10px 22px; padding-top: 10px; }
+      #history-info-options label { display: flex; gap: 7px; align-items: center; margin: 0; font-size: .8rem; }
+      #history-info-options input { width: auto; margin: 0; accent-color: var(--violet); }
+      .song-extra-info { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+      .song-extra-info > div { min-width: 0; }
+      .song-extra-info dt { color: var(--muted); font-size: .67rem; margin-bottom: 3px; }
+      .song-extra-info dd { margin: 0; font-size: .78rem; overflow-wrap: anywhere; }
+
+      .history-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .song-tag { min-width: 0; font-size: .82rem; }
+      .song-tag span { display: block; overflow-wrap: anywhere; }
+      .song-tag small { display: block; color: var(--muted); font-size: .66rem; margin-top: 4px; }
+      .tag-status { font-size: .7rem; border-radius: 6px; padding: 5px 7px; }
+      .tag-status.needs-review { background: #fff3dc; color: #8a5800; }
+      .tag-status.complete { background: #e5f5ed; color: #246347; }
+      .history-item .song-actions { position: relative; margin: 0; }
+      .song-actions summary { list-style: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; text-align: center; font-size: .78rem; }
+      .song-actions summary::-webkit-details-marker { display: none; }
+      .song-menu { position: absolute; right: 0; top: 100%; min-width: 200px; padding: 5px; background: white; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 26px #172c4620; z-index: 5; }
+      .song-menu button { display: block; width: 100%; border: 0; border-radius: 6px; background: white; color: var(--ink); padding: 10px; text-align: left; font-size: .8rem; cursor: pointer; }
+      .song-menu button:hover { background: #f2efff; }
+      .song-menu button:disabled { opacity: .45; cursor: default; }
+      .metadata-settings { margin: 12px 0; padding: 12px 0; }
+      .metadata-settings input { width: 100%; max-width: 420px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+      .library-task { border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; background: #faf9ff; }
+      .task-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+      #library-task-status { font-size: .85rem; overflow-wrap: anywhere; }
+      #metadata-proposals { max-height: 340px; overflow: auto; }
+      #metadata-proposals fieldset { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+      #metadata-proposals legend { font-size: .83rem; font-weight: 650; }
+      #metadata-proposals label { display: flex; align-items: center; gap: 8px; font-size: .8rem; margin: 8px 0; }
+      #metadata-proposals input { width: auto; }
+      .player-dock { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); padding: 16px 20px 14px; border: 1px solid #d7d0f0; border-radius: 20px; background: #fffffff5; box-shadow: 0 12px 48px #1b143433; backdrop-filter: blur(18px); z-index: 15; }
+      .player-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .player-track-copy { min-width: 0; }
+      .player-status-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #b4bdc7; transition: background .2s, box-shadow .2s; }
+      .player-status-dot.is-playing { background: var(--teal); box-shadow: 0 0 0 4px #12a89a1a; }
+      .player-eyebrow { font-size: .62rem; color: var(--violet); font-weight: 800; text-transform: uppercase; letter-spacing: .11em; }
+      #player-title { font-size: .92rem; font-weight: 700; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .player-dock audio { display: none; }
+      .player-waveform { position: relative; height: 62px; margin-top: 12px; overflow: hidden; border: 1px solid #ebe7f7; border-radius: 11px; background: #f7f5fd; }
+      #player-waveform { display: block; width: 100%; height: 100%; }
+      .player-dock input[type=range] { padding: 0; border: 0; box-shadow: none; accent-color: var(--violet); height: 18px; }
+      .player-dock #player-seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+      .player-waveform:focus-within { border-color: var(--violet); box-shadow: 0 0 0 3px #6348e61f; }
+      .player-time-row { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: .68rem; font-variant-numeric: tabular-nums; }
+      .player-bottom-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 8px; }
+      .player-controls { display: flex; align-items: center; gap: 7px; }
+      .player-icon-button { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 7px; border: 0; border-radius: 50%; color: #4c5867; background: transparent; }
+      .player-icon-button:hover:not(:disabled) { color: var(--violet); background: #eeeafd; }
+      .player-icon-button svg, .player-volume svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .player-main-button { width: 42px; height: 42px; color: white; background: linear-gradient(135deg, var(--violet), #8059e7); box-shadow: 0 5px 15px #6348e638; }
+      .player-main-button:hover:not(:disabled) { color: white; background: linear-gradient(135deg, var(--violet-dark), var(--violet)); }
+      .player-main-button svg { width: 21px; height: 21px; }
+      #player-toggle svg, #player-previous svg, #player-next svg { fill: currentColor; stroke: none; }
+      .player-volume { display: flex; flex: 0 1 180px; gap: 9px; align-items: center; margin: 0; color: var(--muted); }
+      .player-volume svg { flex: 0 0 auto; width: 17px; height: 17px; }
+      .player-volume input { flex: 1; min-width: 0; }
+      .tag-panel { position: fixed; inset: 0 0 0 auto; width: 430px; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: 25px; border: 0; box-shadow: -15px 0 50px #18102c25; overflow-y: auto; }
+      .tag-panel::backdrop { background: #17213655; }
+      .tag-panel-heading { display: flex; gap: 12px; align-items: start; justify-content: space-between; }
+      .tag-panel h2 { font-size: 1.1rem; overflow-wrap: anywhere; }
+      .tag-panel summary { display: none; }
+      .tag-panel .tag-editor { grid-template-columns: 1fr 1fr; }
+      .tag-panel .tag-editor label { font-size: .78rem; }
+      .tag-panel .tag-editor p { grid-column: 1 / -1; }
+      @media (max-width: 1000px) {
+        .song-columns { display: none; }
+        .history-item { grid-template-columns: 36px minmax(0,1fr) 85px; gap: 10px; }
+        .song-copy { grid-column: 2; }
+        .song-tag { grid-row: 2; }
+        .song-tag:nth-child(3) { grid-column: 1 / 3; }
+        .song-tag:nth-child(4) { grid-column: 3; }
+        .song-tag:nth-child(5) { grid-row: 3; grid-column: 1 / 3; }
+        .song-tag::before { content: attr(data-label); display: block; font-size: .6rem; color: var(--muted); }
+        .tag-status { grid-row: 3; grid-column: 3; }
+        .song-actions { grid-row: 1; grid-column: 3; }
+      }
+      @media (max-width: 650px) {
+        .library-heading { align-items: start; flex-direction: column; }
+        .history-tools { grid-template-columns: 1fr 1fr; }
+        .history-tools label:first-child { grid-column: 1 / -1; }
+        .library-panel { padding: 16px; }
+        .player-dock { left: 12px; right: 12px; bottom: 10px; transform: none; width: auto; max-width: none; padding: 14px 16px 12px; }
+        .player-bottom-row { gap: 12px; }
+        .player-volume { flex-basis: 130px; }
+        .tag-panel .tag-editor { grid-template-columns: 1fr; }
+      }
+
+      .page-tabs { display: flex; gap: 8px; margin: -18px 0 28px; border-bottom: 1px solid var(--line); }
+      .page-tabs button { padding: 10px 14px; border: 1px solid transparent; border-bottom: 3px solid transparent; border-radius: 10px 10px 0 0; background: transparent; color: var(--muted); font-weight: 700; }
+      .page-tabs button[aria-selected="true"] { color: #4936a3; border-bottom-color: var(--violet); background: #f0edff; }
+      .playlist-page-panel { margin-bottom: 22px; }
+      .playlist-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+      .playlist-view-actions { display: flex; gap: 7px; }
+      .playlist-view-actions button { font-size: .78rem; }
+      .playlist-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+      .playlist-inspector { position: sticky; top: 16px; max-height: 72vh; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+      .playlist-inspector > summary { cursor: pointer; font-weight: 750; }
+      .playlist-inspector-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 10px; }
+      .playlist-inspector-tools input, .playlist-inspector-tools select { padding: 7px 8px; font-size: .75rem; }
+      .playlist-song-tools { display: flex; align-items: center; gap: 5px; }
+      .playlist-song-tools .secondary { padding: 5px 7px; font-size: .68rem; }
+      .playlist-song-tools .play-button { width: 26px; height: 26px; font-size: .65rem; }
+      #playlist-inspector-body { margin-top: 12px; }
+      .playlist-inspector .history-item { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; }
+      .playlist-inspector .history-title { white-space: normal; }
+      .playlist-song-group { margin-top: 14px; }
+      .playlist-song-group > summary { cursor: pointer; font-size: .85rem; font-weight: 750; }
+      .playlist-song-group .history-list { margin-top: 8px; }
+      @media(max-width:900px) { .playlist-layout { grid-template-columns: 1fr; } .playlist-inspector { position: static; max-height: none; } }
+      .destination-summary { display: flex; justify-content: space-between; gap: 12px; align-items: center; background: #f7f5ff; border-radius: 10px; padding: 12px; margin-top: 16px; }
+      #destination-summary { font-size: .8rem; overflow-wrap: anywhere; }
+      #settings-dialog { width: min(920px, calc(100vw - 30px)); max-height: calc(100dvh - 40px); border: 1px solid var(--line); border-radius: 20px; padding: 24px; }
+      #settings-dialog::backdrop, #locate-dialog::backdrop { background: #17213666; }
+      .settings-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 20px; }
+      .settings-heading h2 { margin: 0; }
+      .settings-layout { display: grid; grid-template-columns: 160px minmax(0,1fr); gap: 24px; }
+      .settings-nav { display: flex; flex-direction: column; gap: 6px; }
+      .settings-nav button { text-align: left; padding: 11px 12px; background: white; border: 1px solid transparent; border-radius: 9px; font-size: .85rem; }
+      .settings-nav button[aria-selected="true"] { background: #eee9ff; color: #4936a3; font-weight: 700; }
+      .settings-section h3 { font-size: 1rem; margin-top: 0; }
+      .settings-section .field { margin-top: 14px; }
+      .settings-section input[type="password"] { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+      .settings-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+      .settings-footer .primary { width: auto; margin: 0; }
+      #settings-status, #locate-status { color: #a04424; font-size: .85rem; }
+      .watchlist-filter-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 12px; }
+      .watchlist-filter-tools input, .watchlist-filter-tools select { padding: 7px 8px; font-size: .75rem; }
+      .watchlist-rows { display: grid; gap: 8px; margin-top: 10px; }
+      .watchlist-empty { margin: 0; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); font-size: .85rem; }
+      .watchlist-row { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #faf9ff; }
+      .watchlist-row > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; cursor: pointer; font-size: .85rem; font-weight: 750; }
+      .watchlist-summary-info { color: var(--muted); font-size: .7rem; font-weight: 500; }
+      .watchlist-row[open] > summary { margin-bottom: 8px; }
+      .watchlist-row-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, .9fr) auto; gap: 7px; align-items: end; }
+      .watchlist-row-grid .field { margin-top: 0; }
+      .watchlist-row-grid label { font-size: .7rem; margin-bottom: 4px; }
+      .watchlist-row-grid input { padding: 7px 8px; font-size: .78rem; }
+      .watchlist-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; font-size: .75rem; }
+      .watchlist-row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+      .watchlist-row-actions button { padding: 6px 8px; font-size: .72rem; }
+      .watchlist-state { color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
+      .watchlist-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .watchlist-actions button { padding: 8px 10px; font-size: .8rem; }
+      .watchlist-task { margin-top: 10px; padding: 10px; border-radius: 10px; background: #f7f5ff; color: #4b4562; font-size: .76rem; }
+      .playlist-add > summary { cursor: pointer; font-size: .9rem; font-weight: 750; }
+      .playlist-add[open] > summary { margin-bottom: 6px; }
+      @media(max-width:650px) { .watchlist-row-grid { grid-template-columns: 1fr; } }
+      #locate-dialog { width: min(600px, calc(100vw - 30px)); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+      @media(max-width:650px) { .settings-layout { grid-template-columns: 1fr; } .settings-nav { flex-direction: row; overflow-x: auto; } .settings-nav button { flex-shrink: 0; } #settings-dialog { padding: 18px; } .destination-summary { flex-direction: column; align-items: stretch; } }
     </style>
     <script src="/download_flow.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -177,17 +349,21 @@
       <header>
         <div class="brand"><span class="brand-mark">♫</span> Music Library Downloader</div>
         <div class="header-actions">
-          <select class="language-select" id="language-select" aria-label="Language"><option value="en">EN</option><option value="it">IT</option></select>
-          <button class="quiet-button" id="updates-button" type="button" data-i18n="updates">Check for updates</button>
+
+
+          <button class="quiet-button" id="settings-button" type="button" data-i18n="settingsTitle">Settings</button>
           <button class="quiet-button" id="quit-button" type="button" data-i18n="quit">Quit</button>
         </div>
       </header>
 
-      <section class="hero">
-        <div class="eyebrow" data-i18n="eyebrow">Your music, neatly collected</div>
-        <h1 data-i18n="hero">From link to library, without the fuss.</h1>
-        <p class="lede" data-i18n="lede">Paste a music link or load a song list. The app creates consistent audio files in the music folder you choose.</p>
-      </section>
+      <nav class="page-tabs" role="tablist" aria-label="Main sections">
+        <button type="button" id="page-tab-download" role="tab" aria-controls="page-download" aria-selected="true" data-page-tab="download" data-i18n="downloadTab">Download</button>
+        <button type="button" id="page-tab-library" role="tab" aria-controls="page-library" aria-selected="false" data-page-tab="library" data-i18n="libraryTitle">Music library</button>
+        <button type="button" id="page-tab-playlists" role="tab" aria-controls="page-playlists" aria-selected="false" data-page-tab="playlists" data-i18n="settingsPlaylists">Playlists</button>
+      </nav>
+
+      <section id="page-download" role="tabpanel" aria-labelledby="page-tab-download">
+
 
       <div class="download-layout">
         <section class="panel main-panel">
@@ -261,22 +437,7 @@
               </section>
             </div>
 
-            <details class="credential-box hidden" id="youtube-sign-in">
-              <summary data-i18n="youtubeSignIn">Only if YouTube asks you to sign in</summary>
-              <p data-i18n="youtubeSignInHelp">Choose the browser where you are already signed in to YouTube. Its cookies stay on this computer and are only read to complete this download.</p>
-              <div class="field">
-                <label for="youtube-browser" data-i18n="signedBrowser">Signed-in browser</label>
-                <select id="youtube-browser">
-                  <option value="">None — try without signing in</option>
-                  <option value="chrome">Google Chrome</option>
-                  <option value="edge">Microsoft Edge</option>
-                  <option value="firefox">Mozilla Firefox</option>
-                  <option value="safari">Safari</option>
-                  <option value="brave">Brave</option>
-                  <option value="chromium">Chromium</option>
-                </select>
-              </div>
-            </details>
+
 
             <div id="text-section" class="hidden">
               <div class="step"><span>2</span> <b data-i18n="addList">Add your song list</b></div>
@@ -302,58 +463,19 @@
               <p class="helper" data-i18n="previewHelp">Edit artist/title if needed. Camelot, FX, and stem hints come from Beatport or the title. Existing files are highlighted and will not be downloaded twice.</p>
             </section>
 
-            <div class="step" style="margin-top: 29px;"><span>3</span> <b data-i18n="saveLibrary">Save to your library</b></div>
-            <div class="field">
-              <label for="output-directory" data-i18n="musicFolder">Music folder</label>
-              <div class="folder-row">
-                <input id="output-directory" type="text" autocomplete="off" readonly />
-                <button class="secondary" id="pick-folder" type="button" data-i18n="chooseFolder">Choose folder…</button>
-                <button class="secondary" id="save-folder" type="button" data-i18n="saveDefault">Save as default</button>
-              </div>
-              <p class="helper" data-i18n="folderHelp">Use the folder picker; your default is stored only on this computer.</p>
-            </div>
-
-            <details class="credential-box" id="audio-options">
-              <summary data-i18n="audioOptions">Audio format & Rekordbox options</summary>
-              <div class="advanced-grid">
-                <div class="field">
-                  <label for="audio-format" data-i18n="audioFormat">Audio format</label>
-                  <select id="audio-format">
-                    <option value="mp3">MP3 · 320 kbps / compatible</option>
-                    <option value="m4a">M4A · AAC audio</option>
-                    <option value="flac">FLAC · lossless container</option>
-                    <option value="wav">WAV · lossless container</option>
-                    <option value="opus">Opus · efficient</option>
-                  </select>
-                </div>
-                <div class="field">
+            <div class="step" style="margin-top: 29px;"><span>3</span> <b data-i18n="saveLibrary">Save to your library</b></div><div class="destination-summary"><span id="destination-summary"></span><button id="change-download-settings" type="button" class="secondary" data-i18n="changeSettings">Change settings</button></div><div class="field">
                   <label for="playlist-name" data-i18n="playlistName">Playlist name</label>
                   <input id="playlist-name" type="text" placeholder="My new playlist" />
                 </div>
-              </div>
-              <p class="helper" data-i18n="losslessWarning">FLAC/WAV do not restore quality already lost at the source. MP3 is the safest choice for older Pioneer hardware.</p>
-              <label class="check" style="margin-top:12px;"><input id="year-month-folders" type="checkbox" /><span data-i18n="yearMonthFolders">Save in year/month folders (2026/09)</span></label>
-              <p class="helper" data-i18n="yearMonthFoldersHelp">Files go under YYYY/MM from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.</p>
-              <label class="check" style="margin-top:12px;"><input id="rekordbox-playlist" type="checkbox" /><span data-i18n="rekordboxPlaylist">Create a Rekordbox-compatible .m3u8 playlist</span></label>
-              <label class="check" style="margin-top:12px;"><input id="extract-suggested-stems" type="checkbox" /><span data-i18n="extractSuggestedStems">Extract suggested vocal/drums WAVs for Rekordbox</span></label>
-              <p class="helper" data-i18n="extractStemsHelp">Only parts the hint marks useful. Rekordbox imports those WAVs as normal tracks (USB/third deck). Native STEMS still run on the mixed file in Performance mode. Needs the optional Demucs tool.</p>
-              <p class="helper" data-i18n="rekordboxTagsHelp">Rekordbox reads Genre, Grouping, and Comments from the audio file on import. Playlist name is written to Grouping (and Comments). Rekordbox My Tags and colour labels live only inside Rekordbox and cannot be set from this app.</p>
-            </details>
+
+
+
 
             <label class="check"><input id="rights-confirmed" type="checkbox" /><span data-i18n="rights">I have the rights or permission to download these tracks and will follow the source service’s terms.</span></label>
             <button class="primary" id="download-button" type="submit" data-i18n="download">Download to my library</button>
           </form>
         </section>
 
-        <aside class="panel side-panel">
-          <h2 data-i18n="simpleDesign">Simple by design</h2>
-          <ol>
-            <li data-i18n="simpleOne">Pick where your song names come from.</li>
-            <li data-i18n="simpleTwo">Paste a link, or choose a plain text list.</li>
-            <li data-i18n="simpleThree">Watch the progress while files land in your music folder.</li>
-          </ol>
-          <div class="notice"><strong data-i18n="aboutSources">About sources</strong><br /><span data-i18n="aboutSourcesHelp">Spotify, Beatport, and Bandcamp are used for public song metadata; matching audio is searched on YouTube for a consistent local library.</span></div>
-        </aside>
       </div>
 
       <section class="panel status-panel" id="status-panel" aria-live="polite">
@@ -369,23 +491,234 @@
         <details class="log"><summary data-i18n="showDetails">Show download details</summary><pre id="download-log"></pre></details>
       </section>
 
+      </section>
+
+      <section id="page-library" role="tabpanel" aria-labelledby="page-tab-library" class="hidden">
       <section class="panel library-panel" id="library-panel">
         <div class="library-heading">
-          <div><div class="step"><span>♪</span> <b data-i18n="libraryHistory">Library & history</b></div><h2 data-i18n="previousDownloads">Previous downloads</h2></div>
-          <button class="secondary" id="scan-library" type="button" data-i18n="compareFolder">Compare folder</button>
+          <div><div class="step"><span>♪</span> <b data-i18n="libraryHistory">Library & history</b></div><h2 data-i18n="libraryTitle">Music library</h2></div>
+          <div class="library-buttons">
+            <button class="secondary" id="scan-library" type="button" data-i18n="rescanLibrary">Rescan library</button>
+            <button class="secondary" id="repair-library" type="button" data-i18n="findMetadata">Find missing metadata</button>
+          </div>
         </div>
         <p class="library-summary" id="library-summary" data-i18n="historyHelp">Downloaded and already-existing tracks are highlighted here. Folder comparison never moves or deletes files.</p>
-        <audio id="audio-player" controls preload="metadata"></audio>
+
+        <div class="history-tools">
+          <label><span data-i18n="historySearch">Search songs, artists or filenames</span><input id="history-search" type="search" /></label>
+          <label><span data-i18n="historyView">Show</span><select id="history-view">
+            <option value="active" data-i18n="historyActive">Active</option>
+            <option value="inbox" data-i18n="viewInbox">Download inbox</option>
+            <option value="review" data-i18n="needsReview">Needs review</option>
+            <option value="ready" data-i18n="readyTags">Ready</option>
+            <option value="missing" data-i18n="missingFiles">Missing files</option>
+            <option value="archived" data-i18n="historyArchived">Archived</option>
+            <option value="all" data-i18n="historyAll">All songs</option>
+          </select></label>
+          <button class="secondary" id="history-archive-page" type="button" data-i18n="archivePage">Archive this page</button>
+        </div>
+        <p class="helper" data-i18n="archiveHelp">Archive hides songs from the active list. Choose Archived or All songs to search and restore them. Music files stay in place.</p>
+
+
+        <section id="library-task" class="library-task hidden" aria-label="Library task">
+          <div class="task-heading"><p id="library-task-status" role="status" aria-live="polite"></p><button class="secondary hidden" id="cancel-library-task" type="button" data-i18n="cancelTask">Cancel task</button></div>
+          <p class="helper" data-i18n="repairHelp">Beatport → Apple → optional Last.fm → MusicBrainz → filename hints. Local analysis estimates BPM/key. Review suggestions before saving; generic Music can be replaced.</p>
+          <label id="metadata-select-all-control" class="check hidden"><input id="metadata-select-all" type="checkbox" /><span data-i18n="selectAllMetadata">Select all proposed fields</span></label>
+          <div id="metadata-proposals"></div>
+          <button class="secondary hidden" id="apply-metadata" type="button" data-i18n="applyMetadata">Save selected missing fields</button>
+        </section>
+        <div class="song-columns" aria-hidden="true"><span></span><span>Song / Artist</span><span>Genre</span><span>BPM</span><span>Key / Camelot</span><span>Status</span><span></span></div>
         <div class="history-list" id="history-list"></div>
+        <div class="history-pagination">
+          <button class="secondary" id="history-prev" type="button" data-i18n="historyPrev">Previous</button>
+          <span id="history-count" role="status" aria-live="polite"></span>
+          <button class="secondary" id="history-next" type="button" data-i18n="historyNext">Next</button>
+        </div>
+      </section>
+      </section>
+
+      <section id="page-playlists" role="tabpanel" aria-labelledby="page-tab-playlists" class="hidden">
+        <section class="panel main-panel playlist-page-panel">
+          <div class="playlist-page-heading">
+            <h3 data-i18n="settingsPlaylists">Playlists</h3>
+            <div class="playlist-view-actions" aria-label="Playlist display options">
+              <button class="quiet-button" id="expand-playlists" type="button" data-i18n="expandAll">Expand all</button>
+              <button class="quiet-button" id="collapse-playlists" type="button" data-i18n="collapseAll">Collapse all</button>
+            </div>
+          </div>
+          <div class="playlist-layout">
+            <div class="playlist-config">
+              <details class="playlist-add" id="playlist-add-panel" open>
+                <summary data-i18n="addPlaylist">Add playlist</summary>
+              <p class="helper" data-i18n="watchlistsHelp">Add public playlists to monitor. On demand or on a schedule, the app checks for new tracks and saves them inside your music folder, in a subfolder named for each playlist.</p>
+              <div class="field">
+                <label for="watchlist-url" data-i18n="watchlistUrl">Playlist link</label>
+                <div class="folder-row">
+                  <input id="watchlist-url" type="text" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/…" />
+                  <button class="secondary icon-button" id="add-watchlist" type="button" title="Add playlist" aria-label="Add playlist" data-i18n-title="addPlaylist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+                </div>
+                <p class="helper" data-i18n="watchlistUrlHelp">Public YouTube or Spotify playlist, Beatport playlist, or Bandcamp album link.</p>
+              </div>
+              <div class="advanced-grid">
+                <div class="field">
+                  <label for="watchlist-name" data-i18n="watchlistName">Playlist name (optional)</label>
+                  <input id="watchlist-name" type="text" autocomplete="off" placeholder="Chill Mix" />
+                </div>
+                <div class="field">
+                  <label for="watchlist-folder" data-i18n="watchlistFolder">Subfolder (optional)</label>
+                  <input id="watchlist-folder" type="text" autocomplete="off" placeholder="Chill Mix" />
+                </div>
+              </div>
+              <p class="helper" data-i18n="watchlistFolderHelp">Leave the subfolder blank to name it from the playlist. New tracks are saved under your default music folder in this subfolder.</p>
+              </details>
+              <div class="watchlist-filter-tools">
+                <input id="watchlist-search" type="search" data-i18n-placeholder="watchlistSearch" placeholder="Search playlists" />
+                <select id="watchlist-sort" aria-label="Sort playlists">
+                  <option value="added-asc" data-i18n="sortFirstAdded">First added</option>
+                  <option value="added-desc" data-i18n="sortLastAdded">Last added</option>
+                  <option value="az" data-i18n="sortAz">A / Z</option>
+                  <option value="za" data-i18n="sortZa">Z / A</option>
+                </select>
+              </div>
+              <div class="watchlist-rows" id="watchlist-rows"></div>
+              <div class="field">
+                <label for="watchlist-interval" data-i18n="watchlistInterval">Automatic check interval (minutes)</label>
+                <input id="watchlist-interval" type="number" min="0" max="10080" step="1" value="0" />
+                <p class="helper" data-i18n="watchlistIntervalHelp">Use 0 to check only when you press Check now. Scheduled checks run while the app is open.</p>
+              </div>
+              <label class="check" style="margin-top:14px;"><input id="watchlist-rights-confirmed" type="checkbox" /><span data-i18n="watchlistRights">I have the rights or permission to download tracks from these playlists and will follow each service’s terms.</span></label>
+              <div class="watchlist-actions">
+                <button class="secondary" id="save-watchlists" type="button" data-i18n="savePlaylists">Save playlists</button>
+                <button class="secondary" id="check-watchlists" type="button" data-i18n="checkWatchlists">Check now</button>
+                <button class="secondary danger" id="stop-watchlists" type="button" data-i18n="stopCheck">Stop check</button>
+              </div>
+              <p class="helper" id="watchlists-status" role="status" aria-live="polite"></p>
+              <div class="watchlist-task" id="watchlist-task" aria-live="polite"></div>
+            </div>
+            <details class="playlist-inspector" id="playlist-inspector" open>
+              <summary data-i18n="playlistSongs">Songs in playlist</summary>
+              <div class="playlist-inspector-tools">
+                <input id="playlist-song-search" type="search" data-i18n-placeholder="historySearch" placeholder="Search songs, artists or filenames" />
+                <select id="playlist-song-sort" aria-label="Sort songs">
+                  <option value="added-asc" data-i18n="sortFirstAdded">First added</option>
+                  <option value="added-desc" data-i18n="sortLastAdded">Last added</option>
+                  <option value="az" data-i18n="sortAz">A / Z</option>
+                  <option value="za" data-i18n="sortZa">Z / A</option>
+                </select>
+              </div>
+              <div id="playlist-inspector-body"></div>
+            </details>
+          </div>
+        </section>
       </section>
     </main>
 
+    <aside class="player-dock" aria-label="Music player">
+      <div class="player-heading">
+        <span class="player-status-dot" id="player-status-dot" aria-hidden="true"></span>
+        <div class="player-track-copy">
+          <div class="player-eyebrow" data-i18n="nowPlaying">Now playing</div>
+          <div id="player-title" data-i18n="noSong">Choose a song to play</div>
+        </div>
+      </div>
+      <audio id="audio-player" preload="metadata"></audio>
+      <div class="player-waveform">
+        <canvas id="player-waveform" width="640" height="128" aria-hidden="true"></canvas>
+        <input id="player-seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Playback position" data-i18n-title="playbackPosition" />
+      </div>
+      <div class="player-time-row"><output id="player-time">0:00</output><output id="player-duration">0:00</output></div>
+      <div class="player-bottom-row">
+        <div class="player-controls">
+          <button id="player-previous" class="player-icon-button" type="button" title="Previous track" aria-label="Previous track" data-i18n-title="previousTrack" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM18 6l-9 6 9 6z" /></svg></button>
+          <button id="player-toggle" class="player-icon-button player-main-button" type="button" title="Play" aria-label="Play" data-i18n-title="play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg></button>
+          <button id="player-next" class="player-icon-button" type="button" title="Next track" aria-label="Next track" data-i18n-title="nextTrack" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM6 6l9 6-9 6z" /></svg></button>
+        </div>
+        <label class="player-volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6l-5 4H5zM17 9c1.5 1.5 1.5 4.5 0 6M19 6c3.5 3.5 3.5 8.5 0 12" /></svg><span class="hidden" data-i18n="volume">Volume</span><input id="player-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume" data-i18n-title="volume" /></label>
+      </div>
+    </aside>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="settings-heading"><h2 id="settings-title" data-i18n="settingsTitle">Settings</h2><button id="close-settings" type="button" class="secondary icon-button" title="Close" aria-label="Close" data-i18n-title="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+  <div class="settings-layout"><nav class="settings-nav" role="tablist" aria-label="Settings categories"><button type="button" id="settings-tab-library" role="tab" aria-controls="settings-library" aria-selected="true" data-settings-tab="library" data-i18n="settingsLibrary">Library</button><button type="button" id="settings-tab-downloads" role="tab" aria-controls="settings-downloads" aria-selected="false" data-settings-tab="downloads" data-i18n="settingsDownloads">Downloads</button><button type="button" id="settings-tab-metadata" role="tab" aria-controls="settings-metadata" aria-selected="false" data-settings-tab="metadata" data-i18n="settingsMetadata">Metadata</button><button type="button" id="settings-tab-display" role="tab" aria-controls="settings-display" aria-selected="false" data-settings-tab="display" data-i18n="settingsDisplay">Display</button><button type="button" id="settings-tab-connections" role="tab" aria-controls="settings-connections" aria-selected="false" data-settings-tab="connections" data-i18n="settingsConnections">Connections</button><button type="button" id="settings-tab-about" role="tab" aria-controls="settings-about" aria-selected="false" data-settings-tab="about" data-i18n="settingsAbout">About</button></nav><div class="settings-content"><section id="settings-library" role="tabpanel" aria-labelledby="settings-tab-library" class="settings-section"><h3 data-i18n="settingsLibrary">Library</h3><div class="field">
+              <label for="output-directory" data-i18n="musicFolder">Music folder</label>
+              <div class="folder-row">
+                <input id="output-directory" type="text" autocomplete="off" readonly />
+                <button class="secondary" id="pick-folder" type="button" data-i18n="chooseFolder">Choose folder…</button>
+                <button class="secondary" id="save-folder" type="button" data-i18n="saveDefault">Save as default</button>
+              </div>
+              <p class="helper" data-i18n="folderHelp">Use the folder picker; your default is stored only on this computer.</p>
+              <label for="inbox-folder" data-i18n="inboxFolder">Download inbox subfolder</label>
+              <input id="inbox-folder" type="text" value="_inbox" autocomplete="off" />
+              <p class="helper" data-i18n="inboxHelp">New downloads go here inside your music library. Existing songs are checked across the entire library.</p>
+              <button class="secondary" id="organize-library-by-year" type="button" data-i18n="organizeLibraryByYear">Move all songs to year folders</button>
+              <p class="helper" data-i18n="organizeLibraryByYearHelp">Finds every audio file not already in a YYYY folder and moves it there with its sidecar and stems. Existing files are never overwritten.</p>
+            </div></section><section id="settings-downloads" role="tabpanel" aria-labelledby="settings-tab-downloads" class="settings-section hidden"><h3 data-i18n="settingsDownloads">Downloads</h3>
+
+              <div class="advanced-grid">
+                <div class="field">
+                  <label for="audio-format" data-i18n="audioFormat">Audio format</label>
+                  <select id="audio-format">
+                    <option value="mp3">MP3 · 320 kbps / compatible</option>
+                    <option value="m4a">M4A · AAC audio</option>
+                    <option value="flac">FLAC · lossless container</option>
+                    <option value="wav">WAV · lossless container</option>
+                    <option value="opus">Opus · efficient</option>
+                  </select>
+                </div>
+
+              </div>
+              <p class="helper" data-i18n="losslessWarning">FLAC/WAV do not restore quality already lost at the source. MP3 is the safest choice for older Pioneer hardware.</p>
+              <label class="check" style="margin-top:12px;"><input id="year-folders" type="checkbox" /><span data-i18n="yearFolders">Save in year folders (2026)</span></label>
+              <p class="helper" data-i18n="yearFoldersHelp">Files go into YYYY folders at the music library root, from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, this year is used. Playlists go in the library’s _playlists folder.</p>
+              <label class="check" style="margin-top:12px;"><input id="year-month-folders" type="checkbox" /><span data-i18n="yearMonthFolders">Save in year/month folders (2026/09)</span></label>
+              <p class="helper" data-i18n="yearMonthFoldersHelp">Files go under the inbox’s YYYY/MM folders from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.</p>
+              <label class="check" style="margin-top:12px;"><input id="rekordbox-playlist" type="checkbox" checked /><span data-i18n="rekordboxPlaylist">Create Rekordbox (.m3u8) and Serato (.m3u) playlists</span></label>
+              <label class="check" style="margin-top:12px;"><input id="extract-suggested-stems" type="checkbox" /><span data-i18n="extractSuggestedStems">Extract suggested vocal/drums WAVs for Rekordbox</span></label>
+              <p class="helper" data-i18n="extractStemsHelp">Only parts the hint marks useful. Rekordbox imports those WAVs as normal tracks (USB/third deck). Native STEMS still run on the mixed file in Performance mode. Needs the optional Demucs tool.</p>
+              <p class="helper" data-i18n="rekordboxTagsHelp">Rekordbox reads Genre, Grouping, and Comments from the audio file on import. Playlist name is written to Grouping (and Comments). Rekordbox My Tags and colour labels live only inside Rekordbox and cannot be set from this app.</p>
+            </section><section id="settings-metadata" role="tabpanel" aria-labelledby="settings-tab-metadata" class="settings-section hidden"><h3 data-i18n="settingsMetadata">Metadata</h3>
+
+          <p class="helper" data-i18n="genreSourcesHelp">Beatport and Apple search work without an API key. Last.fm is optional; its key is used for this session only.</p>
+          <label for="lastfm-api-key" data-i18n="lastfmKey">Last.fm API key (optional)</label>
+          <input id="lastfm-api-key" type="password" autocomplete="off" spellcheck="false" />
+        </section><section id="settings-display" role="tabpanel" aria-labelledby="settings-tab-display" class="settings-section hidden"><h3 data-i18n="settingsDisplay">Display</h3><label for="language-select" data-i18n="settingsLanguage">Language</label><select class="language-select" id="language-select" aria-label="Language"><option value="en">EN</option><option value="it">IT</option></select>
+
+          <div id="history-info-options"></div>
+        </section><section id="settings-connections" role="tabpanel" aria-labelledby="settings-tab-connections" class="settings-section hidden"><h3 data-i18n="settingsConnections">Connections</h3>
+
+              <p data-i18n="youtubeSignInHelp">Choose the browser where you are already signed in to YouTube. Its cookies stay on this computer and are only read to complete this download.</p>
+              <div class="field">
+                <label for="youtube-browser" data-i18n="signedBrowser">Signed-in browser</label>
+                <select id="youtube-browser">
+                  <option value="">None — try without signing in</option>
+                  <option value="chrome">Google Chrome</option>
+                  <option value="edge">Microsoft Edge</option>
+                  <option value="firefox">Mozilla Firefox</option>
+                  <option value="safari">Safari</option>
+                  <option value="brave">Brave</option>
+                  <option value="chromium">Chromium</option>
+                </select>
+              </div>
+              <label class="check" style="margin-top:14px;"><input id="rekordbox-sync-enabled" type="checkbox" /><span data-i18n="rekordboxSyncEnabled">Update Rekordbox playlists automatically with rbsync</span></label>
+              <p class="helper" data-i18n="rekordboxSyncEnabledHelp">Runs rbsync after each check to add new tracks to the existing playlist in Rekordbox. Quit Rekordbox before the check so rbsync can write; new tracks must join the Rekordbox collection once first.</p>
+              <div class="field">
+                <label for="rbsync-command" data-i18n="rbsyncCommand">rbsync command or path (optional)</label>
+                <input id="rbsync-command" type="text" autocomplete="off" placeholder="rbsync" />
+                <p class="helper" data-i18n="rbsyncCommandHelp">Leave blank to find rbsync on PATH. rbsync is a separate open-source tool built on pyrekordbox.</p>
+              </div>
+              <label class="check" style="margin-top:12px;"><input id="rbsync-allow-untested" type="checkbox" /><span data-i18n="rbsyncAllowUntested">Allow untested Rekordbox versions (rbsync --allow-untested)</span></label>
+            </section><section id="settings-about" role="tabpanel" aria-labelledby="settings-tab-about" class="settings-section hidden"><h3 data-i18n="settingsAbout">About</h3><p>Music Library Downloader</p><label for="update-repository" data-i18n="updateRepository">Update repository</label><input id="update-repository" type="text" /><button class="quiet-button" id="updates-button" type="button" data-i18n="updates">Check for updates</button></section></div></div><p id="settings-status" role="status"></p><div class="settings-footer"><button type="button" id="save-settings" class="primary" data-i18n="saveSettings">Save settings</button></div></dialog>
+<dialog id="locate-dialog" aria-labelledby="locate-title"><h2 id="locate-title" data-i18n="locateFile">Locate file</h2><p class="helper" data-i18n="locateHelp">Paste the full path of this song’s audio file. Relinking updates history without moving the file.</p><label for="locate-path" data-i18n="pathInfo">File path</label><input id="locate-path" type="text" /><p id="locate-status" role="status"></p><div class="settings-footer"><button id="cancel-locate" type="button" class="secondary icon-button" title="Close" aria-label="Close" data-i18n-title="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button id="save-locate" type="button" class="secondary" data-i18n="relinkFile">Relink file</button></div></dialog>
+    <dialog id="tag-panel" class="tag-panel" aria-labelledby="tag-panel-title">
+      <div class="tag-panel-heading"><h2 id="tag-panel-title"></h2><button id="close-tag-panel" type="button" class="secondary icon-button" title="Close editor" aria-label="Close editor" data-i18n-title="closeTags"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+      <p class="helper">Changes are saved inside the audio file. Reload tags in your DJ app after editing.</p>
+      <div id="tag-panel-body"></div>
+    </dialog>
     <div class="update-dialog" id="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title">
       <section class="update-card">
         <h2 id="update-title" data-i18n="checkingUpdates">Checking for updates…</h2>
         <p id="update-message" data-i18n="checkingGithub">Looking at the GitHub source.</p>
         <a class="helper hidden" id="release-link" href="#" target="_blank" rel="noreferrer" data-i18n="openReleases">Open GitHub Releases</a>
-        <div class="dialog-actions"><button class="secondary" id="close-update" type="button" data-i18n="close">Close</button><button class="primary hidden" id="install-update" type="button" style="width:auto;margin-top:0;" data-i18n="installUpdate">Install update</button></div>
+        <div class="dialog-actions"><button class="secondary icon-button" id="close-update" type="button" title="Close" aria-label="Close" data-i18n-title="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><button class="primary hidden" id="install-update" type="button" style="width:auto;margin-top:0;" data-i18n="installUpdate">Install update</button></div>
       </section>
     </div>
   </body>
