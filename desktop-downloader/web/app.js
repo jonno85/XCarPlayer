@@ -150,7 +150,8 @@
       previousTrack: "Previous track",
       nextTrack: "Next track",
       playbackPosition: "Playback position",
-      stopPlayer: "Stop",
+      chooseDownloadedSong: "Select a downloaded song",
+      stopPlayer: "Stop playback",
       cancelTask: "Cancel task",
       applyMetadata: "Save selected missing fields",
       selectAllMetadata: "Select all proposed fields",
@@ -187,11 +188,15 @@
       saveDefault: "Save as default", folderHelp: "Use the folder picker; your default is stored only on this computer.",
       audioOptions: "Audio format & Rekordbox options", audioFormat: "Audio format",
       playlistName: "Playlist name", losslessWarning: "FLAC/WAV do not restore quality already lost at the source. MP3 is the safest choice for older Pioneer hardware.",
+      singleFolderOption: "Save playlist in a single folder",
+      singleFolderPath: "Folder inside your music library (optional)",
+      singleFolderHelp: "For playlist links, all tracks and the playlist file go into this one folder. Leave blank to use the download inbox; uncheck to follow the year folder settings.",
+      stopDownload: "Stop download",
       rekordboxPlaylist: "Create Rekordbox (.m3u8) and Serato (.m3u) playlists",
       yearFolders: "Save in year folders (2026)",
-      yearFoldersHelp: "Files go into YYYY folders at the music library root, from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, this year is used. Playlists go in the library’s _playlists folder.",
+      yearFoldersHelp: "Files go into YYYY folders at the music library root, from the track’s Spotify, Beatport, Bandcamp, Shazam, or YouTube date. If the provider has no date, this year is used. Playlists go in the library’s _playlists folder.",
       yearMonthFolders: "Save in year/month folders (2026/09)",
-      yearMonthFoldersHelp: "Files go under the inbox’s YYYY/MM folders from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.",
+      yearMonthFoldersHelp: "Files go under the inbox’s YYYY/MM folders from the track’s Spotify, Beatport, Bandcamp, Shazam, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.",
       extractSuggestedStems: "Extract suggested vocal/drums WAVs for Rekordbox",
       extractStemsHelp: "Only parts the hint marks useful. Rekordbox imports those WAVs as normal tracks (USB/third deck). Native STEMS still run on the mixed file in Performance mode. Needs the optional Demucs tool.",
       rekordboxTagsHelp: "Rekordbox reads Genre, BPM, Key, Year, Grouping, and Comments from the MP3 on import. Key is stored as Am / F# so Rekordbox can display Camelot. Analysis replaces BPM; turn off Key analysis to keep the catalog key. My Tags and colour labels stay inside Rekordbox.",
@@ -209,12 +214,13 @@
       youtubeLabel: "YouTube link", spotifyLabel: "Spotify track or playlist link",
       beatportLabel: "Beatport track or playlist link",
       bandcampLabel: "Bandcamp album or track link",
+      shazamLabel: "Shazam song link",
       youtubeHint: "Choose “Playlist” below if the link contains more than one song.",
       metadataHint: "We read the public song names, then search YouTube for matching audio.",
       noFile: "No file chosen", textSearchHelp: "The app searches YouTube for each song and writes it in your selected format.",
       simpleDesign: "Simple by design", simpleOne: "Pick where your song names come from.",
       simpleTwo: "Paste a link, or choose a plain text list.", simpleThree: "Watch the progress while files land in your music folder.",
-      aboutSources: "About sources", aboutSourcesHelp: "Spotify, Beatport, and Bandcamp provide public song metadata; matching audio is searched on YouTube.",
+      aboutSources: "About sources", aboutSourcesHelp: "Spotify, Beatport, Bandcamp, and Shazam provide public song metadata; matching audio is searched on YouTube.",
       downloadStatus: "Download status", preparingTitle: "Getting things ready", preparing: "Preparing",
       preparingHelp: "Your download is being prepared.", showDetails: "Show download details",
       pause: "Pause", resume: "Resume", stop: "Stop", paused: "Paused", stopped: "Stopped",
@@ -365,7 +371,8 @@
       previousTrack: "Brano precedente",
       nextTrack: "Brano successivo",
       playbackPosition: "Posizione di riproduzione",
-      stopPlayer: "Stop",
+      chooseDownloadedSong: "Scegli un brano scaricato",
+      stopPlayer: "Ferma riproduzione",
       cancelTask: "Annulla attività",
       applyMetadata: "Salva campi mancanti selezionati",
       selectAllMetadata: "Seleziona tutti i campi proposti",
@@ -402,11 +409,15 @@
       saveDefault: "Salva predefinita", folderHelp: "Usa il selettore; la cartella predefinita viene salvata solo su questo computer.",
       audioOptions: "Formato audio e opzioni Rekordbox", audioFormat: "Formato audio",
       playlistName: "Nome playlist", losslessWarning: "FLAC/WAV non recuperano qualità già persa alla sorgente. MP3 è la scelta più compatibile con hardware Pioneer meno recente.",
+      singleFolderOption: "Salva la playlist in un’unica cartella",
+      singleFolderPath: "Cartella nella libreria musicale (opzionale)",
+      singleFolderHelp: "Per i link playlist, tutti i brani e il file playlist vanno in questa unica cartella. Lascia vuoto per usare la cartella nuovi download; deseleziona per usare le impostazioni delle cartelle anno.",
+      stopDownload: "Interrompi download",
       rekordboxPlaylist: "Crea playlist Rekordbox (.m3u8) e Serato (.m3u)",
       yearFolders: "Salva in cartelle anno (2026)",
-      yearFoldersHelp: "I file vanno in cartelle AAAA nella radice della libreria musicale, dalla data Spotify, Beatport, Bandcamp o YouTube del brano. Se la sorgente non ha una data, si usa l’anno corrente. Le playlist vanno nella cartella _playlists della libreria.",
+      yearFoldersHelp: "I file vanno in cartelle AAAA nella radice della libreria musicale, dalla data Spotify, Beatport, Bandcamp, Shazam o YouTube del brano. Se la sorgente non ha una data, si usa l’anno corrente. Le playlist vanno nella cartella _playlists della libreria.",
       yearMonthFolders: "Salva in cartelle anno/mese (2026/09)",
-      yearMonthFoldersHelp: "I file vanno in AAAA/MM dentro la cartella nuovi download, dalla data Spotify, Beatport, Bandcamp o YouTube del brano. Se la sorgente non ha una data, si usa quella di oggi. La playlist resta con i brani se condividono lo stesso mese; altrimenti va nella cartella di oggi.",
+      yearMonthFoldersHelp: "I file vanno in AAAA/MM dentro la cartella nuovi download, dalla data Spotify, Beatport, Bandcamp, Shazam o YouTube del brano. Se la sorgente non ha una data, si usa quella di oggi. La playlist resta con i brani se condividono lo stesso mese; altrimenti va nella cartella di oggi.",
       extractSuggestedStems: "Estrai WAV vocal/drums suggeriti per Rekordbox",
       extractStemsHelp: "Solo le parti che il suggerimento indica come utili. Rekordbox importa quei WAV come brani normali (USB o terzo deck). Gli STEMS nativi restano sul file misto in Performance. Serve lo strumento opzionale Demucs.",
       rekordboxTagsHelp: "Rekordbox legge Genere, BPM, Tonalità, Anno, Raggruppamento e Commenti dall’MP3 all’importazione. La tonalità è salvata come Am / F# così Rekordbox può mostrarla in Camelot. L’analisi sostituisce il BPM; disattiva l’analisi della tonalità per tenere quella del catalogo. I My Tag e i colori restano dentro Rekordbox.",
@@ -424,12 +435,13 @@
       youtubeLabel: "Link YouTube", spotifyLabel: "Link a brano o playlist Spotify",
       beatportLabel: "Link a brano o playlist Beatport",
       bandcampLabel: "Link a album o brano Bandcamp",
+      shazamLabel: "Link a un brano Shazam",
       youtubeHint: "Scegli “Playlist” qui sotto se il link contiene più brani.",
       metadataHint: "Leggiamo i nomi pubblici dei brani e cerchiamo l’audio corrispondente su YouTube.",
       noFile: "Nessun file scelto", textSearchHelp: "L’app cerca ogni brano su YouTube e lo salva nel formato selezionato.",
       simpleDesign: "Semplice per scelta", simpleOne: "Scegli da dove provengono i nomi dei brani.",
       simpleTwo: "Incolla un link o scegli una lista di testo.", simpleThree: "Segui l’avanzamento mentre i file arrivano nella cartella musicale.",
-      aboutSources: "Informazioni sulle sorgenti", aboutSourcesHelp: "Spotify, Beatport e Bandcamp forniscono metadati pubblici; l’audio corrispondente viene cercato su YouTube.",
+      aboutSources: "Informazioni sulle sorgenti", aboutSourcesHelp: "Spotify, Beatport, Bandcamp e Shazam forniscono metadati pubblici; l’audio corrispondente viene cercato su YouTube.",
       downloadStatus: "Stato download", preparingTitle: "Preparazione in corso", preparing: "Preparazione",
       preparingHelp: "Il download è in preparazione.", showDetails: "Mostra dettagli download",
       pause: "Pausa", resume: "Riprendi", stop: "Interrompi", paused: "In pausa", stopped: "Interrotto",
@@ -515,6 +527,7 @@
         spotify: "https://open.spotify.com/…",
         beatport: "https://www.beatport.com/…",
         bandcamp: "https://artist.bandcamp.com/album/…",
+        shazam: "https://www.shazam.com/song/…",
       };
       $("#source-url").placeholder = placeholders[source] || placeholders.youtube;
       $("#url-helper").textContent = t(source === "youtube" ? "youtubeHint" : "metadataHint");
@@ -524,7 +537,8 @@
     $("#download-type-section").classList.toggle("hidden", source !== "youtube");
     $("#spotify-public-import").classList.toggle("hidden", source !== "spotify");
     $("#preview-url-button").classList.toggle(
-      "hidden", source !== "spotify" && source !== "beatport" && source !== "bandcamp"
+      "hidden",
+      source !== "spotify" && source !== "beatport" && source !== "bandcamp" && source !== "shazam"
     );
     $("#track-preview").classList.toggle(
       "hidden", !state.previewTracks.length || state.previewSource !== source
@@ -532,12 +546,14 @@
     $("#search-results-panel").classList.toggle(
       "hidden", !isSearch || !state.searchResults.length
     );
+    updatePlaylistFolderOption();
   }
 
   function setWorking(working) {
     state.working = working;
     $("#download-button").disabled = working;
     $("#download-button").textContent = t(working ? "downloading" : "download");
+    $("#stop-download-main").classList.toggle("hidden", !working);
   }
 
   function readSongFile(event) {
@@ -652,12 +668,21 @@
     $("#track-preview").classList.add("hidden");
   }
 
+  function updatePlaylistFolderOption() {
+    const supportsPlaylist = ["youtube", "spotify", "beatport", "bandcamp"].includes(state.source);
+    $("#playlist-folder-section").classList.toggle("hidden", !supportsPlaylist);
+    $("#single-folder-fields").classList.toggle(
+      "hidden", !supportsPlaylist || !$("#single-folder").checked
+    );
+  }
+
   function applyPastedUrl(url) {
     const detected = flow.detectSourceFromUrl(url);
     if (detected && detected !== state.source) setSource(detected);
     if (detected === "youtube" && flow.isYoutubePlaylistUrl(url)) {
       $("#download-type").value = "playlist";
     }
+    updatePlaylistFolderOption();
   }
 
   function queueOrStartPastedUrl(url) {
@@ -839,6 +864,15 @@
     }
   }
 
+  function requestStopDownload() {
+    if (!state.jobId) return;
+    if (window.confirm(state.language === "it"
+      ? "Interrompere il download? I brani già salvati restano nella cartella."
+      : "Stop this download? Tracks already saved will stay in your folder.")) {
+      controlJob("stop");
+    }
+  }
+
   async function startDownload(event) {
     if (event) event.preventDefault();
     if (state.working) return message(t("alreadyDownloading"));
@@ -847,6 +881,10 @@
     if (!$("#rights-confirmed").checked) return message(t("permission"), "error");
     if (state.source === "search" && !state.selectedSearch) return message(t("searchFirst"), "error");
     const url = $("#source-url").value.trim();
+    const playlistLink = flow.isDirectPlaylistLink(
+      state.source, url, $("#download-type").value
+    );
+    const singleFolder = playlistLink && $("#single-folder").checked;
     const payload = {
       source: state.source, output_dir: outputDir, inbox_folder: $("#inbox-folder").value.trim() || "_inbox", rights_confirmed: true,
       url, tracks: $("#song-list").value,
@@ -856,6 +894,8 @@
       rekordbox_playlist: $("#rekordbox-playlist").checked,
       year_folders: $("#year-folders").checked,
       year_month_folders: $("#year-month-folders").checked,
+      single_folder: singleFolder,
+      playlist_folder: singleFolder ? $("#playlist-folder").value.trim() : "",
       extract_suggested_stems: $("#extract-suggested-stems").checked,
       playlist_name: $("#playlist-name").value.trim(),
     };
@@ -980,11 +1020,32 @@
     return "";
   }
 
+  function renderPlayerSongOptions() {
+    const select = $("#player-song-select");
+    if (!select) return;
+    const available = state.history.filter((entry) => entry.available);
+    const current = state.queue[state.queueIndex];
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = t("chooseDownloadedSong");
+    select.append(placeholder);
+    available.forEach((entry) => {
+      const option = document.createElement("option");
+      option.value = entry.id;
+      option.textContent = entry.label || [entry.artist, entry.title].filter(Boolean).join(" — ") || entry.path;
+      select.append(option);
+    });
+    select.disabled = !available.length;
+    select.value = current && available.some((entry) => entry.id === current.id) ? current.id : "";
+  }
+
   function renderHistory() {
     const list = $("#history-list");
     if (!list) return;
     list.replaceChildren();
     renderHistoryInfoOptions();
+    renderPlayerSongOptions();
     const filtered = filteredHistory();
     const pages = Math.max(1, Math.ceil(filtered.length / 25));
     state.historyPage = Math.min(state.historyPage, pages - 1);
@@ -1212,6 +1273,19 @@
     playCurrent();
   }
 
+  function playDownloadedEntry(entryId) {
+    const available = state.history.filter((entry) => entry.available);
+    const index = available.findIndex((entry) => entry.id === entryId);
+    if (index < 0) return;
+    state.queue = available.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      playlist_id: entry.playlist_id || "",
+    }));
+    state.queueIndex = index;
+    playCurrent();
+  }
+
   function formatPlayerTime(time) {
     return Number.isFinite(time)
       ? `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`
@@ -1270,8 +1344,21 @@
     const hasTrack = state.queueIndex >= 0 && state.queueIndex < state.queue.length;
     const audio = $("#audio-player");
     $("#player-toggle").disabled = !hasTrack;
+    $("#player-stop").disabled = !hasTrack;
     $("#player-previous").disabled = !hasTrack || (state.queueIndex === 0 && audio.currentTime <= 3);
     $("#player-next").disabled = !hasTrack || state.queueIndex >= state.queue.length - 1;
+  }
+
+  function stopPlayerPlayback() {
+    const audio = $("#audio-player");
+    audio.pause();
+    try {
+      audio.currentTime = 0;
+    } catch (_error) {
+      // Metadata may not be ready yet; the track is already paused.
+    }
+    setPlayerPlaybackState(false);
+    updatePlayerProgress();
   }
 
   function setPlayerPlaybackState(playing) {
@@ -1306,6 +1393,8 @@
     player.src = `/api/media?id=${encodeURIComponent(entry.id)}`;
     $("#player-title").textContent = entry.label;
     $("#player-title").title = entry.label;
+    const select = $("#player-song-select");
+    if (select) select.value = entry.id;
     updatePlayerProgress();
     setPlayerPlaybackState(true);
     loadPlayerWaveform(entry.id, waveformRequest);
@@ -2322,8 +2411,16 @@
     });
     $("#search-artist").addEventListener("input", invalidateSearch);
     $("#search-title").addEventListener("input", invalidateSearch);
-    $("#source-url").addEventListener("input", invalidatePreview);
-    $("#source-url").addEventListener("change", invalidatePreview);
+    $("#source-url").addEventListener("input", () => {
+      invalidatePreview();
+      updatePlaylistFolderOption();
+    });
+    $("#source-url").addEventListener("change", () => {
+      invalidatePreview();
+      updatePlaylistFolderOption();
+    });
+    $("#download-type").addEventListener("change", updatePlaylistFolderOption);
+    $("#single-folder").addEventListener("change", updatePlaylistFolderOption);
     $("#source-url").addEventListener("paste", (event) => {
       const pasted = String(event.clipboardData ? event.clipboardData.getData("text") : "").trim();
       window.setTimeout(() => {
@@ -2338,13 +2435,8 @@
     $("#download-form").addEventListener("submit", startDownload);
     $("#pause-download").addEventListener("click", () => controlJob("pause"));
     $("#resume-download").addEventListener("click", () => controlJob("resume"));
-    $("#stop-download").addEventListener("click", () => {
-      if (window.confirm(state.language === "it"
-        ? "Interrompere il download? I brani già salvati restano nella cartella."
-        : "Stop this download? Tracks already saved will stay in your folder.")) {
-        controlJob("stop");
-      }
-    });
+    $("#stop-download").addEventListener("click", requestStopDownload);
+    $("#stop-download-main").addEventListener("click", requestStopDownload);
     $("#pick-folder").addEventListener("click", pickFolder);
     $("#save-folder").addEventListener("click", () => savePreferences(true).catch((error) => message(error.message, "error")));
     $("#language-select").addEventListener("change", (event) => {
@@ -2375,6 +2467,10 @@
         audio.pause();
       }
     });
+    $("#player-song-select").addEventListener("change", (event) => {
+      if (event.target.value) playDownloadedEntry(event.target.value);
+    });
+    $("#player-stop").addEventListener("click", stopPlayerPlayback);
     $("#player-previous").addEventListener("click", () => skipPlayerTrack(-1));
     $("#player-next").addEventListener("click", () => skipPlayerTrack(1));
     $("#player-volume").addEventListener("input", (event) => { $("#audio-player").volume = Number(event.target.value); });

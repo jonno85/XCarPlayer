@@ -1,7 +1,7 @@
 """Shared download, configuration, and update logic for Music Library Downloader.
 
 Service URLs are used for metadata or user-provided YouTube downloads only. This
-module does not access Spotify, Beatport, or Bandcamp audio streams.
+module does not access Spotify, Beatport, Bandcamp, or Shazam audio streams.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ APP_NAME = "Music Library Downloader"
 APP_VERSION = "1.8.0"
 DEFAULT_GITHUB_REPOSITORY = "jonno85/XCarPlayer"
 DEFAULT_LIBRARY_DIRECTORY = Path.home() / "Music" / "Music Library"
-SUPPORTED_SOURCES = {"youtube", "spotify", "beatport", "bandcamp", "text", "search"}
+SUPPORTED_SOURCES = {"youtube", "spotify", "beatport", "bandcamp", "shazam", "text", "search"}
 SUPPORTED_COOKIE_BROWSERS = {"", "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi"}
 SUPPORTED_AUDIO_FORMATS = {"mp3", "m4a", "flac", "wav", "opus"}
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".wav", ".opus", ".ogg", ".aac"}
@@ -405,6 +405,23 @@ def parse_bandcamp_url(url: str) -> Tuple[str, str]:
     return match.group(1), match.group(2)
 
 
+_SHAZAM_PATH = re.compile(r"^/(song|track)/(\d+)(?:/[^/?#]+)?/?$", re.I)
+
+
+def parse_shazam_url(url: str) -> Tuple[str, str]:
+    """Return 'song' (or legacy 'track') and the ID for a public Shazam song URL."""
+    parsed = urlparse(url.strip())
+    host = parsed.netloc.lower().split(":")[0]
+    if host.startswith("www."):
+        host = host[4:]
+    if parsed.scheme not in {"http", "https"} or host != "shazam.com":
+        raise InputError("Paste a Shazam song link from shazam.com.")
+    match = _SHAZAM_PATH.fullmatch(parsed.path)
+    if not match:
+        raise InputError("Use a Shazam song link, not an artist or search page.")
+    return match.group(1).lower(), match.group(2)
+
+
 def validate_source_url(source: str, url: str) -> str:
     """Ensure the chosen provider matches a supported public URL."""
     value = url.strip()
@@ -415,6 +432,9 @@ def validate_source_url(source: str, url: str) -> str:
         return value
     if source == "bandcamp":
         parse_bandcamp_url(value)
+        return value
+    if source == "shazam":
+        parse_shazam_url(value)
         return value
 
     parsed = urlparse(value)
@@ -902,6 +922,171 @@ def _bandcamp_structured_nodes(data: Any) -> List[Dict[str, Any]]:
             nodes.extend(_bandcamp_structured_nodes(item))
     nodes.append(data)
     return nodes
+
+
+def shazam_tracks(url: str) -> List[Track]:
+    """Read song metadata from a public Shazam song page without reading audio."""
+    _item_type, song_id = parse_shazam_url(url)
+    page_html, final_url = _shazam_page_html(url)
+    try:
+        _final_type, final_id = parse_shazam_url(final_url)
+    except InputError:
+        final_id = song_id
+    tracks = _tracks_from_shazam_html(page_html, final_id)
+    if not tracks:
+        raise InputError(
+            "No song details were found on this Shazam page. The page may be private or "
+            "Shazam may have changed its public page format."
+        )
+    return tracks
+
+
+def _shazam_page_html(url: str, timeout: int = 20) -> Tuple[str, str]:
+    """Fetch a public Shazam page, retrying and falling back to browser TLS."""
+    try:
+        import requests
+    except ImportError as error:
+        raise InputError("Shazam support is still installing. Restart the app and try again.") from error
+
+    try:
+        from curl_cffi import requests as browser_requests
+    except ImportError:
+        browser_requests = None
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "sec-ch-ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"macOS"',
+    }
+    last_error: Optional[Exception] = None
+    for attempt in range(3):
+        try:
+            response = requests.get(url, headers=headers, timeout=timeout)
+            if response.status_code == 404:
+                raise InputError("This Shazam song page was not found. Check that the link still exists.")
+            if 200 <= response.status_code < 300:
+                final_url = response.url if isinstance(getattr(response, "url", None), str) else url
+                return response.text, final_url
+            last_error = RuntimeError(f"Shazam returned HTTP {response.status_code}.")
+        except requests.RequestException as error:
+            last_error = error
+
+        if browser_requests is not None:
+            try:
+                response = browser_requests.get(
+                    url,
+                    impersonate="chrome",
+                    headers={"Accept-Language": "en-US,en;q=0.9"},
+                    timeout=timeout,
+                )
+                if response.status_code == 404:
+                    raise InputError("This Shazam song page was not found. Check that the link still exists.")
+                if 200 <= response.status_code < 300:
+                    final_url = response.url if isinstance(getattr(response, "url", None), str) else url
+                    return response.text, final_url
+                last_error = RuntimeError(f"Shazam returned HTTP {response.status_code}.")
+            except InputError:
+                raise
+            except Exception as error:
+                last_error = error
+        if attempt < 2:
+            time.sleep(0.4 * (attempt + 1))
+    raise InputError(
+        "Shazam could not open this link. Check your connection and that the song link is "
+        "public, then try again."
+    ) from last_error
+
+
+_JSON_LD_SCRIPT = re.compile(
+    r"""<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
+    re.I | re.S,
+)
+
+
+def _tracks_from_shazam_html(page_html: str, song_id: str = "") -> List[Track]:
+    """Read the song's schema.org MusicRecording metadata from a Shazam page."""
+    recordings = [
+        node for node in _shazam_structured_nodes(page_html)
+        if _is_music_recording(node)
+    ]
+    if song_id:
+        identified = [
+            node for node in recordings
+            if str(node.get("@id") or node.get("url") or "")
+        ]
+        if identified:
+            recordings = [
+                node for node in identified
+                if song_id in str(node.get("@id") or node.get("url") or "")
+            ]
+    for node in recordings:
+        track = _shazam_track_from_node(node)
+        if track is not None:
+            return [track]
+    return []
+
+
+def _shazam_structured_nodes(page_html: str) -> List[Dict[str, Any]]:
+    nodes: List[Dict[str, Any]] = []
+    for body in _JSON_LD_SCRIPT.findall(page_html):
+        try:
+            data = json.loads(html.unescape(body.strip()))
+        except json.JSONDecodeError:
+            continue
+        nodes.extend(_bandcamp_structured_nodes(data))
+    return nodes
+
+
+def _is_music_recording(node: Dict[str, Any]) -> bool:
+    kind = node.get("@type")
+    kinds = kind if isinstance(kind, list) else [kind]
+    return any("MusicRecording" in str(item or "") for item in kinds)
+
+
+def _shazam_track_from_node(node: Dict[str, Any]) -> Optional[Track]:
+    title = _spotify_text(node.get("name") or node.get("title"))
+    if not title:
+        return None
+    duration = node.get("duration")
+    duration_ms = (
+        _optional_int(duration)
+        if isinstance(duration, (int, float))
+        else _iso8601_duration_ms(str(duration or ""))
+    )
+    return Track(
+        title=title,
+        artist=_shazam_artist_name(node.get("byArtist") or node.get("creator")),
+        duration_ms=duration_ms,
+        genre=_shazam_genre(node.get("genre") or node.get("genres")),
+        released_at=release_date_text(node),
+    )
+
+
+def _shazam_artist_name(value: Any) -> str:
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("title")
+    if isinstance(value, list):
+        names = [_shazam_artist_name(item) for item in value]
+        return ", ".join(name for name in names if name)
+    return _spotify_text(value)
+
+
+def _shazam_genre(value: Any) -> str:
+    if isinstance(value, list):
+        for item in value:
+            genre = _shazam_genre(item)
+            if genre:
+                return genre
+        return ""
+    if isinstance(value, dict):
+        return _spotify_text(value.get("name") or value.get("title"))
+    return _spotify_text(value)
 
 
 def _tracks_from_beatport_html(html: str) -> List[Track]:
@@ -1871,7 +2056,7 @@ class DownloadManager:
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         source = str(payload.get("source", "")).lower()
         if source not in SUPPORTED_SOURCES:
-            raise InputError("Choose YouTube, Spotify, Beatport, Bandcamp, Search, or a text list.")
+            raise InputError("Choose YouTube, Spotify, Beatport, Bandcamp, Shazam, Search, or a text list.")
         audio_format = str(payload.get("audio_format", "mp3")).lower()
         if audio_format not in SUPPORTED_AUDIO_FORMATS:
             raise InputError("Choose MP3, M4A, FLAC, WAV, or Opus.")
@@ -1883,6 +2068,10 @@ class DownloadManager:
             raise InputError("Choose a music folder first.")
         output_directory = Path(output_value).expanduser()
         inbox_directory(output_directory, payload)
+        if bool(payload.get("single_folder")):
+            playlist_folder = str(payload.get("playlist_folder") or "").strip()
+            if playlist_folder:
+                inbox_directory(output_directory, {"inbox_folder": playlist_folder})
         job_id = str(uuid.uuid4())
         job = {
             "id": job_id,
@@ -2046,10 +2235,19 @@ class DownloadManager:
     def _run(self, job_id: str, payload: Dict[str, Any], output_directory: Path) -> None:
         try:
             library_root = output_directory
-            download_root = inbox_directory(library_root, payload)
+            single_folder = bool(payload.get("single_folder"))
+            playlist_folder = str(payload.get("playlist_folder") or "").strip()
+            download_root = inbox_directory(
+                library_root,
+                {"inbox_folder": playlist_folder} if single_folder and playlist_folder else payload,
+            )
             started_at = datetime.now()
-            use_year_folders = bool(payload.get("year_folders"))
-            use_year_month = bool(payload.get("year_month_folders")) and not use_year_folders
+            use_year_folders = bool(payload.get("year_folders")) and not single_folder
+            use_year_month = (
+                bool(payload.get("year_month_folders"))
+                and not use_year_folders
+                and not single_folder
+            )
             if use_year_folders:
                 default_directory = year_save_directory(library_root, started_at)
             else:
@@ -2075,6 +2273,8 @@ class DownloadManager:
                     job_id,
                     "Saving in year/month folders from the provider date, or today if unknown",
                 )
+            elif single_folder:
+                self._log(job_id, "Saving all tracks in a single folder")
             self._log(job_id, f"Saving to {default_directory}")
             saved_paths: List[Path] = []
             stem_paths: List[Path] = []
@@ -2340,6 +2540,8 @@ class DownloadManager:
             return spotify_tracks(url)
         if source == "bandcamp":
             return bandcamp_tracks(url)
+        if source == "shazam":
+            return shazam_tracks(url)
         return beatport_tracks(url)
 
     def _youtube_cookie_browser(self, payload: Dict[str, Any]) -> str:

@@ -7,6 +7,7 @@ function detectSourceFromUrl(url) {
   if (value.includes("youtube.com") || value.includes("youtu.be")) return "youtube";
   if (value.includes("beatport.com")) return "beatport";
   if (value.includes("bandcamp.com")) return "bandcamp";
+  if (value.includes("shazam.com")) return "shazam";
   return "";
 }
 
@@ -21,6 +22,45 @@ function isYoutubePlaylistUrl(url) {
   } catch (_error) {
     return /youtube\.com\/playlist|youtu\.be\/playlist/i.test(String(url || ""));
   }
+}
+
+function isDirectPlaylistLink(source, url, downloadType = "") {
+  const value = String(url || "").trim();
+  if (!value) return false;
+  const lower = value.toLowerCase();
+  if (source === "youtube") {
+    return downloadType === "playlist" || isYoutubePlaylistUrl(value);
+  }
+  if (source === "spotify") {
+    if (lower.startsWith("spotify:playlist:")) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.hostname.toLowerCase() === "open.spotify.com"
+        && /^\/(?:intl-[a-z]{2}\/)?playlist\//i.test(parsed.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+  if (source === "beatport") {
+    try {
+      const parsed = new URL(value);
+      return parsed.hostname.toLowerCase().replace(/^www\./, "") === "beatport.com"
+        && /\/playlists?\//i.test(parsed.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+  if (source === "bandcamp") {
+    try {
+      const parsed = new URL(value);
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+      return (host === "bandcamp.com" || host.endsWith(".bandcamp.com"))
+        && /^\/album\//i.test(parsed.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+  return false;
 }
 
 function preparedTracksForPayload(state, url) {
@@ -93,6 +133,7 @@ function logFragments(line) {
 const DownloadFlow = {
   detectSourceFromUrl,
   isYoutubePlaylistUrl,
+  isDirectPlaylistLink,
   preparedTracksForPayload,
   shouldStartAfterPaste,
   shouldIgnoreJobSnapshot,

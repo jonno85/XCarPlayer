@@ -400,6 +400,17 @@ class MusicDownloaderUiApiTests(unittest.TestCase):
         self.assertIn('data-page-tab="playlists"', index_html)
         self.assertIn('id="page-playlists"', index_html)
         self.assertNotIn('data-settings-tab="playlists"', index_html)
+        self.assertIn('id="playlist-folder-section"', index_html)
+        self.assertIn('id="single-folder"', index_html)
+        self.assertIn('id="stop-download-main"', index_html)
+        self.assertIn('id="player-song-select"', index_html)
+        self.assertIn('id="player-stop"', index_html)
+        self.assertIn("single_folder: singleFolder", source)
+        self.assertIn("playlist_folder: singleFolder", source)
+        self.assertIn('$("#stop-download-main").addEventListener("click", requestStopDownload)', source)
+        self.assertIn("function playDownloadedEntry(entryId)", source)
+        self.assertIn('$("#player-song-select").addEventListener("change"', source)
+        self.assertIn('$("#player-stop").addEventListener("click", stopPlayerPlayback)', source)
         node = shutil.which("node")
         if not node:
             for candidate in ("/opt/homebrew/bin/node", "/usr/local/bin/node"):

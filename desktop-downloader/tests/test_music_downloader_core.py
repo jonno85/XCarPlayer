@@ -20,6 +20,7 @@ from music_downloader_core import (
     _beatport_tracks_from_data,
     _spotify_tracks_from_embed_data,
     _tracks_from_bandcamp_html,
+    _tracks_from_shazam_html,
     _unique_tracks,
     choose_youtube_result,
     crate_datetime,
@@ -30,6 +31,7 @@ from music_downloader_core import (
     parse_import_tracks,
     parse_provider_datetime,
     parse_bandcamp_url,
+    parse_shazam_url,
     parse_spotify_url,
     parse_text_tracks,
     pick_catalog_track,
@@ -226,6 +228,50 @@ class MusicDownloaderCoreTests(unittest.TestCase):
             validate_source_url("bandcamp", "https://night.bandcamp.com/")
         with self.assertRaisesRegex(InputError, "Bandcamp"):
             validate_source_url("bandcamp", "https://www.beatport.com/track/song/1")
+
+    def test_shazam_song_page_reads_json_ld_metadata_without_using_audio(self) -> None:
+        page = """
+        <script type="application/ld+json">
+        {"@context":"https://schema.org","@type":"MusicRecording",
+         "@id":"https://www.shazam.com/song/1849450194/hit-the-drums",
+         "name":"Hit the Drums","duration":"PT4M3S","byArtist":"Foynez",
+         "genre":"House","datePublished":"2025-11-14",
+         "video":{"contentUrl":"https://youtu.be/secret"},
+         "citation":[{"@type":"MusicRecording","name":"Other Song","byArtist":"Other Artist"}]}
+        </script>
+        """
+        tracks = _tracks_from_shazam_html(page, "1849450194")
+        self.assertEqual(
+            [(track.title, track.artist, track.duration_ms, track.genre, track.released_at, track.direct_url) for track in tracks],
+            [("Hit the Drums", "Foynez", 243000, "House", "2025-11-14", "")],
+        )
+
+    def test_shazam_structured_metadata_handles_artist_lists_and_genre_lists(self) -> None:
+        page = """
+        <script type="application/ld+json">
+        {"@type":"MusicRecording","@id":"https://www.shazam.com/song/123/song",
+         "name":"Song","duration":"PT1M30S",
+         "byArtist":[{"@type":"MusicGroup","name":"Artist One"},{"name":"Artist Two"}],
+         "genre":["Dance","House"],"datePublished":"2024-02-03T00:00:00Z"}
+        </script>
+        """
+        track = _tracks_from_shazam_html(page, "123")[0]
+        self.assertEqual(
+            (track.title, track.artist, track.duration_ms, track.genre, track.released_at),
+            ("Song", "Artist One, Artist Two", 90000, "Dance", "2024-02-03"),
+        )
+
+    def test_shazam_urls_accept_song_links_only(self) -> None:
+        self.assertEqual(
+            parse_shazam_url("https://www.shazam.com/song/1849450194/hit-the-drums?share=1"),
+            ("song", "1849450194"),
+        )
+        self.assertEqual(parse_shazam_url("https://shazam.com/song/1849450194/"), ("song", "1849450194"))
+        self.assertEqual(parse_shazam_url("https://www.shazam.com/track/1849450194/hit-the-drums"), ("track", "1849450194"))
+        with self.assertRaisesRegex(InputError, "Shazam song link"):
+            validate_source_url("shazam", "https://www.shazam.com/artist/foynez/1732131459")
+        with self.assertRaisesRegex(InputError, "Shazam"):
+            validate_source_url("shazam", "https://www.beatport.com/track/song/1")
 
     def test_source_validation_rejects_a_link_from_another_provider(self) -> None:
         with self.assertRaisesRegex(InputError, "valid YouTube"):
@@ -475,6 +521,57 @@ class MusicDownloaderCoreTests(unittest.TestCase):
             playlist = save_directory / "March Crate.m3u8"
             self.assertTrue(playlist.is_file())
             self.assertIn("Artist - Song.mp3", playlist.read_text(encoding="utf-8-sig"))
+
+    def test_single_folder_playlist_overrides_year_folder_settings(self) -> None:
+        class FakeDownloadManager(DownloadManager):
+            def _tracks_for_payload(self, payload, allow_prepared=True):
+                return [
+                    Track(title="One", artist="A", released_at="2006-05-01"),
+                    Track(title="Two", artist="B", released_at="2026-02-02"),
+                ]
+
+            def _download_track(self, job_id, track, output_directory, payload):
+                path = output_directory / f"{track.artist} - {track.title}.mp3"
+                path.write_bytes(b"audio")
+                return path
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            music = root / "music"
+            manager = FakeDownloadManager(LibraryHistory(root / "history.json"))
+            job = manager.create({
+                "source": "spotify",
+                "url": "https://open.spotify.com/playlist/abc",
+                "output_dir": str(music),
+                "rights_confirmed": True,
+                "audio_format": "mp3",
+                "rekordbox_playlist": True,
+                "year_folders": True,
+                "year_month_folders": True,
+                "single_folder": True,
+                "playlist_folder": "My Playlist",
+                "playlist_name": "My Playlist",
+            })
+            job = self._wait_for_job(manager, job["id"])
+            expected = (music / "My Playlist").resolve()
+            self.assertEqual(job["state"], "complete")
+            self.assertTrue((expected / "A - One.mp3").is_file())
+            self.assertTrue((expected / "B - Two.mp3").is_file())
+            self.assertTrue((expected / "My Playlist.m3u8").is_file())
+            self.assertEqual(Path(job["output_dir"]).resolve(), expected)
+            self.assertFalse((music / "2006").exists())
+            self.assertFalse((music / "2026").exists())
+            self.assertFalse((music / "_inbox").exists())
+
+            with self.assertRaises(InputError):
+                manager.create({
+                    "source": "spotify",
+                    "url": "https://open.spotify.com/playlist/abc",
+                    "output_dir": str(music),
+                    "rights_confirmed": True,
+                    "single_folder": True,
+                    "playlist_folder": "../outside",
+                })
 
     def test_year_month_folders_reuse_track_already_saved_in_another_month(self) -> None:
         class FakeDownloadManager(DownloadManager):

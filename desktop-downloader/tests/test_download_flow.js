@@ -74,9 +74,21 @@ assert.deepStrictEqual(
 assert.strictEqual(flow.shouldIgnoreJobSnapshot({ id: "job-a" }, "job-b"), true);
 assert.strictEqual(flow.detectSourceFromUrl("https://open.spotify.com/playlist/abc"), "spotify");
 assert.strictEqual(flow.detectSourceFromUrl("https://night.bandcamp.com/album/coastal"), "bandcamp");
+assert.strictEqual(flow.detectSourceFromUrl("https://www.shazam.com/song/1849450194/hit-the-drums"), "shazam");
 assert.strictEqual(flow.detectSourceFromUrl("not a playlist"), "");
 assert.strictEqual(flow.isYoutubePlaylistUrl("https://www.youtube.com/playlist?list=PLabc"), true);
 assert.strictEqual(flow.isYoutubePlaylistUrl("https://www.youtube.com/watch?v=abc&list=PLabc"), false);
+assert.strictEqual(flow.isDirectPlaylistLink("youtube", "https://www.youtube.com/playlist?list=PLabc"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("youtube", "https://www.youtube.com/watch?v=abc", "single"), false);
+assert.strictEqual(flow.isDirectPlaylistLink("youtube", "https://www.youtube.com/watch?v=abc", "playlist"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("spotify", "https://open.spotify.com/playlist/abc"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("spotify", "https://open.spotify.com/intl-it/playlist/abc"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("spotify", "https://open.spotify.com/track/abc"), false);
+assert.strictEqual(flow.isDirectPlaylistLink("beatport", "https://www.beatport.com/playlists/share/123"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("beatport", "https://www.beatport.com/track/foo/1"), false);
+assert.strictEqual(flow.isDirectPlaylistLink("bandcamp", "https://night.bandcamp.com/album/coastal"), true);
+assert.strictEqual(flow.isDirectPlaylistLink("bandcamp", "https://night.bandcamp.com/track/coastal"), false);
+assert.strictEqual(flow.isDirectPlaylistLink("shazam", "https://www.shazam.com/song/1849450194/hit-the-drums"), false);
 
 const errorLine = flow.logFragments(
   "Could not download Bobby Darin — Beyond the Sea: \u001b[0;31mERROR:\u001b[0m unable to download video data: HTTP Error 403: Forbidden",

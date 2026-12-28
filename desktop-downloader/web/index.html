@@ -69,6 +69,7 @@
       .source-icon { display: inline-grid; place-items: center; width: 25px; height: 25px; margin-right: 6px; border-radius: 8px; font-size: .82rem; vertical-align: middle; }
       .youtube { color: #ce3045; background: #ffebee; } .spotify { color: #168b62; background: #e3f8f1; }
       .beatport { color: #9b671b; background: #fff0dc; } .bandcamp { color: #1a8fad; background: #e5f6fb; }
+      .shazam { color: #0b6bd6; background: #e5f1ff; }
       .text { color: #5263c9; background: #eaf0ff; }
       .search { color: #2f6f9f; background: #e7f3fb; }
       .field { margin-top: 12px; }
@@ -136,6 +137,13 @@
         box-shadow: 0 9px 21px #6348e64d; font-weight: 800; transition: transform .16s ease, box-shadow .16s ease, opacity .16s;
       }
       .primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px #6348e661; }
+      .download-actions { display: flex; gap: 10px; align-items: stretch; margin-top: 18px; }
+      .download-actions .primary { flex: 1; margin-top: 0; }
+      .download-stop {
+        padding: 14px 18px; border: 1px solid #f0c4cc; border-radius: 11px; color: var(--danger);
+        background: #fff8f9; font-weight: 800; white-space: nowrap;
+      }
+      .download-stop:hover { border-color: #e39aa8; background: #fff1f3; }
       button:disabled { cursor: not-allowed; opacity: .55; }
       .side-panel { padding: 22px; }
       .side-panel h2 { font-size: 1.1rem; }
@@ -222,6 +230,9 @@
       #metadata-proposals input { width: auto; }
       .player-dock { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); padding: 16px 20px 14px; border: 1px solid #d7d0f0; border-radius: 20px; background: #fffffff5; box-shadow: 0 12px 48px #1b143433; backdrop-filter: blur(18px); z-index: 15; }
       .player-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .player-picker { display: block; margin-top: 10px; }
+      .player-picker select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: white; color: inherit; font-size: .78rem; }
+      .player-picker select:disabled { opacity: .55; }
       .player-track-copy { min-width: 0; }
       .player-status-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #b4bdc7; transition: background .2s, box-shadow .2s; }
       .player-status-dot.is-playing { background: var(--teal); box-shadow: 0 0 0 4px #12a89a1a; }
@@ -242,7 +253,7 @@
       .player-main-button { width: 42px; height: 42px; color: white; background: linear-gradient(135deg, var(--violet), #8059e7); box-shadow: 0 5px 15px #6348e638; }
       .player-main-button:hover:not(:disabled) { color: white; background: linear-gradient(135deg, var(--violet-dark), var(--violet)); }
       .player-main-button svg { width: 21px; height: 21px; }
-      #player-toggle svg, #player-previous svg, #player-next svg { fill: currentColor; stroke: none; }
+      #player-toggle svg, #player-previous svg, #player-next svg, #player-stop svg { fill: currentColor; stroke: none; }
       .player-volume { display: flex; flex: 0 1 180px; gap: 9px; align-items: center; margin: 0; color: var(--muted); }
       .player-volume svg { flex: 0 0 auto; width: 17px; height: 17px; }
       .player-volume input { flex: 1; min-width: 0; }
@@ -383,6 +394,9 @@
             <button class="source-card" type="button" data-source="bandcamp">
               <strong><span class="source-icon bandcamp">♫</span>Bandcamp</strong><small data-i18n="metadataHelp">Public track or playlist metadata</small>
             </button>
+            <button class="source-card" type="button" data-source="shazam">
+              <strong><span class="source-icon shazam">S</span>Shazam</strong><small data-i18n="metadataHelp">Public track or playlist metadata</small>
+            </button>
             <button class="source-card" type="button" data-source="search">
               <strong><span class="source-icon search">⌕</span><span data-i18n="searchSongs">Search</span></strong><small data-i18n="searchHelp">Type a song and artist, then pick a result</small>
             </button>
@@ -463,7 +477,15 @@
               <p class="helper" data-i18n="previewHelp">Edit artist/title if needed. Camelot, FX, and stem hints come from Beatport or the title. Existing files are highlighted and will not be downloaded twice.</p>
             </section>
 
-            <div class="step" style="margin-top: 29px;"><span>3</span> <b data-i18n="saveLibrary">Save to your library</b></div><div class="destination-summary"><span id="destination-summary"></span><button id="change-download-settings" type="button" class="secondary" data-i18n="changeSettings">Change settings</button></div><div class="field">
+            <div class="step" style="margin-top: 29px;"><span>3</span> <b data-i18n="saveLibrary">Save to your library</b></div><div class="destination-summary"><span id="destination-summary"></span><button id="change-download-settings" type="button" class="secondary" data-i18n="changeSettings">Change settings</button></div>
+            <div class="field hidden" id="playlist-folder-section">
+              <label class="check" style="margin-top:0;"><input id="single-folder" type="checkbox" checked /><span data-i18n="singleFolderOption">Save playlist in a single folder</span></label>
+              <div class="field" id="single-folder-fields">
+                <label for="playlist-folder" data-i18n="singleFolderPath">Folder inside your music library (optional)</label>
+                <input id="playlist-folder" type="text" autocomplete="off" placeholder="My Playlist" />
+                <p class="helper" data-i18n="singleFolderHelp">For playlist links, all tracks and the playlist file go into this one folder. Leave blank to use the download inbox; uncheck to follow the year folder settings.</p>
+              </div>
+            </div><div class="field">
                   <label for="playlist-name" data-i18n="playlistName">Playlist name</label>
                   <input id="playlist-name" type="text" placeholder="My new playlist" />
                 </div>
@@ -472,7 +494,10 @@
 
 
             <label class="check"><input id="rights-confirmed" type="checkbox" /><span data-i18n="rights">I have the rights or permission to download these tracks and will follow the source service’s terms.</span></label>
-            <button class="primary" id="download-button" type="submit" data-i18n="download">Download to my library</button>
+            <div class="download-actions">
+              <button class="primary" id="download-button" type="submit" data-i18n="download">Download to my library</button>
+              <button class="download-stop hidden" id="stop-download-main" type="button" data-i18n="stopDownload">Stop download</button>
+            </div>
           </form>
         </section>
 
@@ -621,6 +646,10 @@
           <div id="player-title" data-i18n="noSong">Choose a song to play</div>
         </div>
       </div>
+      <label class="player-picker">
+        <span class="hidden" data-i18n="chooseDownloadedSong">Select a downloaded song</span>
+        <select id="player-song-select" aria-label="Select a downloaded song" title="Select a downloaded song" data-i18n-title="chooseDownloadedSong"></select>
+      </label>
       <audio id="audio-player" preload="metadata"></audio>
       <div class="player-waveform">
         <canvas id="player-waveform" width="640" height="128" aria-hidden="true"></canvas>
@@ -631,6 +660,7 @@
         <div class="player-controls">
           <button id="player-previous" class="player-icon-button" type="button" title="Previous track" aria-label="Previous track" data-i18n-title="previousTrack" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM18 6l-9 6 9 6z" /></svg></button>
           <button id="player-toggle" class="player-icon-button player-main-button" type="button" title="Play" aria-label="Play" data-i18n-title="play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg></button>
+          <button id="player-stop" class="player-icon-button" type="button" title="Stop playback" aria-label="Stop playback" data-i18n-title="stopPlayer" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z" /></svg></button>
           <button id="player-next" class="player-icon-button" type="button" title="Next track" aria-label="Next track" data-i18n-title="nextTrack" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM6 6l9 6-9 6z" /></svg></button>
         </div>
         <label class="player-volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6l-5 4H5zM17 9c1.5 1.5 1.5 4.5 0 6M19 6c3.5 3.5 3.5 8.5 0 12" /></svg><span class="hidden" data-i18n="volume">Volume</span><input id="player-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume" data-i18n-title="volume" /></label>
@@ -668,9 +698,9 @@
               </div>
               <p class="helper" data-i18n="losslessWarning">FLAC/WAV do not restore quality already lost at the source. MP3 is the safest choice for older Pioneer hardware.</p>
               <label class="check" style="margin-top:12px;"><input id="year-folders" type="checkbox" /><span data-i18n="yearFolders">Save in year folders (2026)</span></label>
-              <p class="helper" data-i18n="yearFoldersHelp">Files go into YYYY folders at the music library root, from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, this year is used. Playlists go in the library’s _playlists folder.</p>
+              <p class="helper" data-i18n="yearFoldersHelp">Files go into YYYY folders at the music library root, from the track’s Spotify, Beatport, Bandcamp, Shazam, or YouTube date. If the provider has no date, this year is used. Playlists go in the library’s _playlists folder.</p>
               <label class="check" style="margin-top:12px;"><input id="year-month-folders" type="checkbox" /><span data-i18n="yearMonthFolders">Save in year/month folders (2026/09)</span></label>
-              <p class="helper" data-i18n="yearMonthFoldersHelp">Files go under the inbox’s YYYY/MM folders from the track’s Spotify, Beatport, Bandcamp, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.</p>
+              <p class="helper" data-i18n="yearMonthFoldersHelp">Files go under the inbox’s YYYY/MM folders from the track’s Spotify, Beatport, Bandcamp, Shazam, or YouTube date. If the provider has no date, today’s date is used. The playlist stays with the tracks when they share a month; otherwise it goes in today’s folder.</p>
               <label class="check" style="margin-top:12px;"><input id="rekordbox-playlist" type="checkbox" checked /><span data-i18n="rekordboxPlaylist">Create Rekordbox (.m3u8) and Serato (.m3u) playlists</span></label>
               <label class="check" style="margin-top:12px;"><input id="extract-suggested-stems" type="checkbox" /><span data-i18n="extractSuggestedStems">Extract suggested vocal/drums WAVs for Rekordbox</span></label>
               <p class="helper" data-i18n="extractStemsHelp">Only parts the hint marks useful. Rekordbox imports those WAVs as normal tracks (USB/third deck). Native STEMS still run on the mixed file in Performance mode. Needs the optional Demucs tool.</p>

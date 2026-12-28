@@ -28,6 +28,10 @@ state.history = [{ id: 'song', label: 'Artist - Song', artist: 'Artist', title: 
 function allText(node) { return node.textContent + ' ' + node.children.map(allText).join(' '); }
 renderHistory();
 assert.match(allText(nodes.get('#history-list')), /View \/ edit tags/, 'download history must show the ID3 editor');
+assert.strictEqual(nodes.get('#player-song-select').disabled, false, 'downloaded songs must be selectable in the player');
+assert.strictEqual(nodes.get('#player-song-select').children.length, 2, 'player selector must include a placeholder and one downloaded song');
+assert.strictEqual(nodes.get('#player-song-select').children[1].value, 'song');
+assert.match(nodes.get('#player-song-select').children[1].textContent, /Artist - Song/);
 console.log('history editor visible');
 
 state.previewTracks = [{ artist: 'Artist', title: 'Song' }];
