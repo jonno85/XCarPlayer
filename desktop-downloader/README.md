@@ -102,7 +102,7 @@ Packaged or ZIP copies cannot safely rewrite themselves. The same button checks 
 
 ## Publish no-install bundles
 
-The repository workflow at `../.github/workflows/build-desktop.yml` creates Windows, macOS, and Linux artifacts with PyInstaller. Publishing a GitHub Release attaches the matching bundles automatically; tag that release with the same version as `APP_VERSION` in `music_downloader_core.py`. A manually dispatched workflow keeps bundles as downloadable workflow artifacts.
+The repository workflow at `../.github/workflows/build-desktop.yml` creates Windows, macOS, and Linux artifacts with PyInstaller. Every push to `main` builds all three platforms and publishes a new GitHub Release with the next patch version (for example, after `v1.8.0` it publishes `v1.8.1`), injecting that version into `APP_VERSION` in `music_downloader_core.py` for the build. Publishing a GitHub Release manually attaches the matching bundles to that release. A manually dispatched workflow keeps bundles as downloadable workflow artifacts without creating a release.
 
 ## Important use note
 
