@@ -64,7 +64,7 @@ jobs:
         include:
           - os: ubuntu-latest
             label: Linux bundle
-          - os: macos-latest
+          - os: macos-15-intel
             label: macOS bundle
           - os: windows-latest
             label: Windows bundle
